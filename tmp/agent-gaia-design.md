@@ -99,6 +99,33 @@ flowchart LR
 
 ## Responsibilities
 
+## Runs and sessions
+
+A run starts when the user sends one message. It includes the model calls, tool
+execution, and events needed to handle that message, until the agent finishes,
+fails, or reaches a limit. A run can contain multiple model/tool cycles.
+
+A session groups the runs in a continuing conversation. The first user message
+creates its first run; subsequent user messages create additional runs in the
+same session. Later runs can use relevant history from earlier runs as context.
+
+```mermaid
+flowchart TD
+    S[Session] --> R1[Run 1: first user message]
+    S --> R2[Run 2: next user message]
+    S --> R3[Run 3: next user message]
+    R1 --> E1[Model and tool events for run 1]
+    R2 --> E2[Model and tool events for run 2]
+    R3 --> E3[Model and tool events for run 3]
+    E1 -. Prior history .-> R2
+    E2 -. Prior history .-> R3
+```
+
+Session persistence must preserve event order and run boundaries. The exact
+representation of session IDs, run IDs, and historical context remains open.
+
+## Type organization
+
 Current type organization:
 
 ```text
@@ -127,8 +154,13 @@ scaffold cleanup is a separate next step.
 
 ### Context and events
 
-Implemented foundation: `Event` wraps a typed `message`, an event ID, a UTC
-timestamp, and metadata. Message types have fixed string discriminators. The
+Implemented foundation: each `Context` generates and owns one run ID.
+`Context.add_event(message)` creates and appends an `Event` with that run ID,
+a typed message, its own event ID, and a UTC timestamp. Events have no arbitrary
+metadata field. Context exposes the run ID through a read-only property and
+events as a tuple snapshot; new events are added through `add_event()`.
+`Event` is a frozen dataclass. This protection is shallow: contained messages
+are still mutable. Message types have fixed string discriminators. The
 initial `ModelRequest` contains instructions, projected messages, and tools.
 Tool definitions use a provisional dictionary shape pending further design.
 

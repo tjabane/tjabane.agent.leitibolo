@@ -2,20 +2,35 @@
 
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any
 from uuid import uuid4
 
 from .messages import Message
 
 
-@dataclass
+@dataclass(frozen=True)
 class Event:
+    run_id: str
     message: Message
     timestamp: datetime = field(default_factory=lambda: datetime.now(UTC))
     event_id: str = field(default_factory=lambda: str(uuid4()))
-    metadata: dict[str, Any] = field(default_factory=dict)
 
 
-@dataclass
 class Context:
-    events: list[Event] = field(default_factory=list)
+    def __init__(self) -> None:
+        self._run_id = str(uuid4())
+        self._events: list[Event] = []
+
+    @property
+    def run_id(self) -> str:
+        return self._run_id
+
+    @property
+    def events(self) -> tuple[Event, ...]:
+        """Return a read-only snapshot of the event history."""
+        return tuple(self._events)
+
+    def add_event(self, message: Message) -> Event:
+        """Record a message with this context's run ID."""
+        event = Event(run_id=self.run_id, message=message)
+        self._events.append(event)
+        return event
