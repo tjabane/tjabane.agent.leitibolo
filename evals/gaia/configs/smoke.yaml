@@ -1,9 +1,9 @@
-# Configuration design; parsing and execution are not implemented.
 suite: gaia
 split: validation
 selection:
   mode: explicit
-  task_ids: [] # Populate with a fixed development subset before running.
+  task_ids:
+    - e1fc63a2-da7a-432f-be78-7c4a95598703 # Eliud Kipchoge marathon question
 limits:
   max_steps: 30
   timeout_seconds: 300
