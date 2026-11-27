@@ -18,11 +18,10 @@ The installed CLI is also available as `agent-harness`.
 
 ## Layout
 
-- `src/agent_harness/agent/`: agent loop, execution state, and stopping policy.
+- `src/agent_harness/agent/`: agent, context, events, and message types.
 - `src/agent_harness/models/`: model client and normalized message types.
 - `src/agent_harness/tools/`: tool definitions, registry, and controlled execution.
 - `src/agent_harness/sessions/`: persistence and lifecycle events.
-- `src/agent_harness/prompts/`: packaged agent instructions.
 - `evals/gaia/`: dataset loading, evaluation execution, scoring, and reporting.
 - `tests/`: unit and integration tests.
 - `data/gaia/`: local dataset and attachments; ignored by Git.
