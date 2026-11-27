@@ -133,15 +133,21 @@ agent/
     agent.py       # Agent and ReAct loop
     context.py     # Context and Event
     messages.py    # UserMessage, ModelMessage, ToolCall, ToolResult
-models/
-    client.py      # ModelClient interface (still to be implemented)
+llm/
+    client.py      # Async ModelClient abstract interface
     types.py       # ModelRequest and ModelResponse
 sessions/
     store.py       # Session persistence (still to be implemented)
 ```
 
-`Context` currently holds a list of events. `ModelResponse` starts with a list of
-model messages and tool calls; usage and stop-reason fields remain to be designed.
+`Context` currently holds a list of events. `ModelResponse` contains model messages
+and tool calls plus a required `StopReason`: completed, tool_call, output_limit,
+stop_sequence, refusal, content_filter, or unknown. Provider clients must normalize
+their response metadata and output items to these outcomes. A completed provider
+response containing tool calls must be classified as tool_call, unless it was
+truncated or otherwise interrupted. Unknown outcomes must not be assumed complete.
+Usage fields remain to be designed. Network/API failures raise exceptions rather
+than being represented as successful generation outcomes.
 `Event` has moved out of session storage into the context module. Additional
 scaffold cleanup is a separate next step.
 
@@ -196,13 +202,14 @@ exact fields and responsibility for building this object remain open.
 Defines the common contract between the agent and providers. Conceptually:
 
 ```python
-generate(request: ModelRequest) -> ModelResponse
+async def generate(request: ModelRequest) -> ModelResponse: ...
 ```
 
 Each provider implements this operation and translates between the common objects
 and its own API formats. Candidate implementation names include
-`OpenAIModelClient` and `AnthropicModelClient`. We have not selected a provider or
-chosen between `ABC` and `Protocol` for expressing the interface.
+`OpenAIModelClient` and `AnthropicModelClient`. The interface is implemented as an
+abstract base class (`ABC`) with an async `generate()` method. Callers await the
+response. Provider and model selection remain open.
 
 ### ModelResponse
 
@@ -270,7 +277,7 @@ not committed to replacing that return value with a result object.
 3. Who appends events and how their order is maintained.
 4. Who builds `ModelRequest`, and which events become model-visible messages.
 5. The fields of `ModelRequest` and `ModelResponse`.
-6. `ABC` versus `Protocol` for the model client interface.
+6. Async integration with the agent and evaluation runner.
 7. Provider continuation data and unsupported capabilities.
 8. Agent inputs, return value, and how evals read events.
 9. Errors, limits, and completion status.

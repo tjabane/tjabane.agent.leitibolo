@@ -19,7 +19,7 @@ The installed CLI is also available as `agent-harness`.
 ## Layout
 
 - `src/agent_harness/agent/`: agent, context, events, and message types.
-- `src/agent_harness/models/`: model client and normalized message types.
+- `src/agent_harness/llm/`: LLM client and request/response types.
 - `src/agent_harness/tools/`: tool definitions, registry, and controlled execution.
 - `src/agent_harness/sessions/`: persistence and lifecycle events.
 - `evals/gaia/`: dataset loading, evaluation execution, scoring, and reporting.
