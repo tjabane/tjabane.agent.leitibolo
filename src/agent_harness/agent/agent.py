@@ -1,4 +1,5 @@
 """Model-to-tool execution loop."""
+from agent_harness.agent.tool import Tool
 from dataclasses import dataclass
 from agent_harness.agent.messages import UserMessage
 from agent_harness.agent.context import Context
@@ -11,8 +12,9 @@ class AgentResult:
 
 class Agent:
 
-    def __init__(self, model_client: ModelClient):
+    def __init__(self, model_client: ModelClient, tools: list[Tool]):
         self.model_client: ModelClient = model_client
+        self.tools: list[Tool] = tools
 
     def run(self, query: str) -> AgentResult:
        context: Context = Context()
