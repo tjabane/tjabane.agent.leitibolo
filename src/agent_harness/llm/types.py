@@ -2,12 +2,9 @@
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Any
 
 from agent_harness.agent.messages import Message, ModelMessage, ToolCall
-
-# Tool definitions remain provisional until the tool interface is designed.
-ToolDefinition = dict[str, Any]
+from agent_harness.agent.tool import ToolDefinition
 
 
 @dataclass
