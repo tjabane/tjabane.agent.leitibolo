@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
-from agent_harness.agent.messages import ModelMessage, UserMessage
+from agent_harness.agent.messages import ModelMessage, ToolCall, ToolResult, UserMessage
 from agent_harness.config import DevEvalConfig, ModelSettings
 from agent_harness.dev_eval import resolve_dev_eval, run_dev_eval
 from agent_harness.library.result import Err, Ok
@@ -15,6 +15,45 @@ from agent_harness.llm import ModelClient, ModelResponse, StopReason
 
 
 class DevEvalTests(unittest.IsolatedAsyncioTestCase):
+    async def test_configured_search_and_math_tools_execute_during_eval(self) -> None:
+        config = DevEvalConfig(
+            name="tools",
+            instructions="Search and calculate.",
+            query="Question?",
+            expected_answer="4",
+            tools=["web_search", "math"],
+        )
+        client = AsyncMock(spec=ModelClient)
+        client.generate.side_effect = [
+            Ok(
+                ModelResponse(
+                    StopReason.TOOL_CALL,
+                    [
+                        ToolCall("search", "web_search", {"query": "test facts"}),
+                        ToolCall("calculate", "math", {"expression": "2 + 2"}),
+                    ],
+                )
+            ),
+            Ok(ModelResponse(StopReason.COMPLETED, [ModelMessage("4")])),
+        ]
+        with (
+            patch(
+                "agent_harness.dev_eval.WebSearchTool.execute", return_value="sources"
+            ) as search,
+            tempfile.TemporaryDirectory() as tmp,
+        ):
+            report, _ = await run_dev_eval(
+                config, ModelSettings("test/model"), client, Path(tmp)
+            )
+        search.assert_called_once_with(query="test facts")
+        request = client.generate.await_args_list[1].args[0]
+        self.assertEqual([tool.name for tool in request.tools], ["web_search", "math"])
+        self.assertEqual(
+            request.messages[-2:],
+            [ToolResult("search", Ok("sources")), ToolResult("calculate", Ok("4"))],
+        )
+        self.assertTrue(report["passed"])
+
     async def test_gaia_reference_is_used_for_scoring_but_not_model_input(self) -> None:
         config = DevEvalConfig(
             name="gaia-test", instructions="Answer the question.", task_id="test-task"

@@ -69,6 +69,30 @@ class ToolCallingModelClient(ModelClient):
 
 
 class AgentTests(unittest.IsolatedAsyncioTestCase):
+    async def test_last_turn_disables_tools_and_asks_for_final_answer(self) -> None:
+        tool = AddTool()
+        model = AsyncMock(spec=ModelClient)
+        model.generate.side_effect = [
+            Ok(
+                ModelResponse(
+                    StopReason.TOOL_CALL, [ToolCall("call_1", "add", {"a": 2, "b": 2})]
+                )
+            ),
+            Ok(ModelResponse(StopReason.COMPLETED, [ModelMessage("4")])),
+        ]
+        agent = Agent("Answer the question.", model, [tool], max_iterations=2)
+
+        result = await agent.run("What is 2 + 2?")
+
+        self.assertEqual(result.result, Ok("4"))
+        requests = [call.args[0] for call in model.generate.await_args_list]
+        self.assertEqual(requests[0].tools, [tool.definition])
+        self.assertIn("2 model turns remaining", requests[0].instructions)
+        self.assertEqual(requests[1].tools, [])
+        self.assertEqual(requests[1].tool_choice, "none")
+        self.assertIn("This is your final turn", requests[1].instructions)
+        self.assertEqual(tool.calls, [{"a": 2, "b": 2}])
+
     async def test_run_accepts_stop_sequence_answer(self) -> None:
         tool = AddTool()
         answer = ModelMessage(content="4")
@@ -184,6 +208,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
                 UserMessage(content="What is 2 + 2?"),
                 tool_call,
                 ToolResult(call_id="call_1", outcome=Ok("4")),
+                ModelMessage(content="The answer is"),
             ],
         )
         self.assertEqual(model_client.generate.await_count, 2)
@@ -557,10 +582,14 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             result.result, Err("Max iterations reached without a final result.")
         )
         self.assertEqual(model_client.generate.await_count, 3)
-        self.assertEqual(tool.calls, [{"a": 2}] * 3)
+        self.assertEqual(tool.calls, [{"a": 2}] * 2)
         history = [UserMessage(content="What is 2 + 2?")]
         for index, call in enumerate(model_client.generate.await_args_list):
             self.assertEqual(call.args[0].messages, history)
+            if index == 2:
+                self.assertEqual(call.args[0].tools, [])
+                self.assertEqual(call.args[0].tool_choice, "none")
+                continue
             history.extend(
                 [
                     tool_calls[index],

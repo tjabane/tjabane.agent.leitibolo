@@ -73,11 +73,34 @@ uv run python -m unittest discover -s tests/unit -v
 uv run ruff check .
 ```
 
+## Web search tool
+
+`WebSearchTool` implements `web_search` using the Tavily Search API. Export
+`TAVILY_API_KEY` in your shell, or pass `api_key` to its constructor:
+
+```python
+from agent_harness.tools import WebSearchTool
+
+agent = Agent("Search the web when needed.", client, tools=[WebSearchTool()])
+```
+
+The tool returns JSON containing source titles, URLs, and relevant snippets.
+Search failures are raised for the agent to wrap in `Err` tool results. The
+marathon dev eval enables both web search and the math calculator.
+
+The `MathTool` calculator can also be supplied through `tools=[MathTool()]` after
+importing it from `agent_harness.tools`. It supports arithmetic, parentheses,
+`abs`, `sqrt`, `round`, `pi`, and `e`. Expressions are parsed as arithmetic rather
+than executed as Python code, and expression size and numeric range are bounded.
+Results use normal Python integer/float arithmetic; `round` uses ties-to-even.
+
 ## Layout
 
 - `src/agent_harness/agent/`: agent, context, events, and message types.
 - `src/agent_harness/llm/`: LLM client and request/response types.
 - `src/agent_harness/agent/tool.py`: tool definitions and execution contract.
+- `src/agent_harness/tools/web_search.py`: Tavily web search tool implementation.
+- `src/agent_harness/tools/math.py`: arithmetic calculator tool implementation.
 - `src/agent_harness/sessions/`: persistence and lifecycle events.
 - `evals/gaia/`: dataset loading, evaluation execution, scoring, and reporting.
 - `evals/dev/`: basic development evaluation config and run instructions.
@@ -90,6 +113,6 @@ See [the GAIA evaluation guide](evals/gaia/README.md) for implementation boundar
 For a basic runnable evaluation, see [development evaluations](evals/dev/README.md).
 Check the default config with `uv run agent-harness eval --dry-run`, then run it
 with `uv run agent-harness eval` using your `HF_TOKEN`. The default eval selects
-the GAIA marathon question and `meta-models/Muse-Glimmer-30B`;
+the GAIA marathon question and `google/gemma-4-31B-it`;
 `MODEL_NAME` can override the model. Use `--config evals/dev/basic.yaml` for the
 original arithmetic check.

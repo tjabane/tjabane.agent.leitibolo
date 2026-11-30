@@ -91,10 +91,14 @@ class HuggingFaceModelClient(ModelClient):
 
         for attempt in range(self._max_retries + 1):
             try:
+                options = (
+                    {"tool_choice": "none"} if request.tool_choice == "none" else {}
+                )
                 response = await self._client.chat_completion(
                     messages=messages,
                     tools=tools or None,
                     max_tokens=self._max_tokens,
+                    **options,
                 )
             except Exception as error:
                 if attempt == self._max_retries or not _is_retryable(error):

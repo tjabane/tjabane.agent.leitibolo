@@ -32,11 +32,29 @@ class Agent:
     async def run(self, query: str) -> AgentResult:
         context: Context = Context()
         context.add_event(message=UserMessage(content=query))
-        for _ in range(self.max_iterations):
+        for iteration in range(self.max_iterations):
+            remaining = self.max_iterations - iteration
+            final_turn = bool(self.tools) and remaining == 1
+            instructions = self.instructions
+            if self.tools:
+                instructions += (
+                    f"\n\nYou have {remaining} model turns remaining, "
+                    "including this one. "
+                    "Use tool results already available. Avoid repeating successful "
+                    "calculations or searches unless new evidence requires it. "
+                    "Once you have enough information, return the final answer "
+                    "in the user's requested units and format."
+                )
+            if final_turn:
+                instructions += (
+                    "\nThis is your final turn. Tools are disabled. Return your best "
+                    "supported final answer now; if evidence is insufficient, say so."
+                )
             request = ModelRequest(
-                instructions=self.instructions,
+                instructions=instructions,
                 messages=[event.message for event in context.events],
-                tools=[tool.definition for tool in self.tools],
+                tools=[] if final_turn else [tool.definition for tool in self.tools],
+                tool_choice="none" if final_turn else "auto",
             )
             model_result: Result[ModelResponse, str] = await self.model_client.generate(
                 request
@@ -53,6 +71,11 @@ class Agent:
                             result=Ok(value=message.content), context=context
                         )
             elif response.stop_reason == StopReason.TOOL_CALL:
+                if final_turn:
+                    return AgentResult(
+                        result=Err("Max iterations reached without a final result."),
+                        context=context,
+                    )
                 tool_calls: list[ToolCall] = [
                     message
                     for message in response.messages

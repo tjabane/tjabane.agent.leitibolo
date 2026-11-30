@@ -11,6 +11,7 @@ from agent_harness.agent.agent import Agent
 from agent_harness.config import DevEvalConfig, ModelSettings
 from agent_harness.library.result import Err
 from agent_harness.llm import ModelClient
+from agent_harness.tools import MathTool, WebSearchTool
 
 
 def resolve_dev_eval(config: DevEvalConfig) -> DevEvalConfig:
@@ -44,10 +45,11 @@ async def run_dev_eval(
     output_dir: Path,
 ) -> tuple[dict, Path]:
     config = resolve_dev_eval(config)
+    tool_types = {"math": MathTool, "web_search": WebSearchTool}
     agent = Agent(
         instructions=config.instructions,
         model_client=client,
-        tools=[],
+        tools=[tool_types[name]() for name in config.tools],
         max_iterations=config.max_iterations,
     )
     started = perf_counter()

@@ -35,6 +35,7 @@ class DevEvalConfig:
     max_tokens: int = 128
     model: str | None = None
     task_id: str | None = None
+    tools: list[str] = field(default_factory=list)
 
     @classmethod
     def load(cls, path: Path) -> "DevEvalConfig":
@@ -75,4 +76,13 @@ class DevEvalConfig:
                 raise ValueError(
                     f"Evaluation setting '{key}' must be a positive integer."
                 )
+        tools = data.get("tools", [])
+        if not isinstance(tools, list) or any(
+            name not in ("math", "web_search") for name in tools
+        ):
+            raise ValueError(
+                "Evaluation tools must be a list of math/web_search names."
+            )
+        if len(tools) != len(set(tools)):
+            raise ValueError("Evaluation tools cannot contain duplicate names.")
         return cls(**data)

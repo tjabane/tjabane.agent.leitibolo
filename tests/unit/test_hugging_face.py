@@ -93,6 +93,30 @@ class HuggingFaceModelClientTests(unittest.IsolatedAsyncioTestCase):
             max_tokens=2048,
         )
 
+    async def test_output_limit_preserves_partial_response_and_token_usage(
+        self,
+    ) -> None:
+        response = completion("length", "The answer is")
+        response.usage.prompt_tokens = 100
+        response.usage.completion_tokens = 2048
+        response.usage.total_tokens = 2148
+        self.sdk.chat_completion.return_value = response
+
+        result = await self.client.generate(self.request)
+
+        self.assertIsInstance(result, Ok)
+        self.assertEqual(result.value.stop_reason, StopReason.OUTPUT_LIMIT)
+        self.assertEqual(result.value.messages, [ModelMessage("The answer is")])
+        self.assertEqual(
+            result.value.usage,
+            {
+                "prompt_tokens": 100,
+                "completion_tokens": 2048,
+                "total_tokens": 2148,
+            },
+        )
+        self.sdk.chat_completion.assert_awaited_once()
+
     async def test_generate_serializes_tool_history_and_definitions(self) -> None:
         definition = ToolDefinition("add", "Add numbers.", {"type": "object"})
         self.request.tools = [definition]
@@ -197,7 +221,25 @@ class HuggingFaceModelClientTests(unittest.IsolatedAsyncioTestCase):
 
         result = await self.client.generate(self.request)
 
-        self.assertEqual(result, Ok(ModelResponse(stop_reason=StopReason.OUTPUT_LIMIT)))
+        self.assertEqual(
+            result,
+            Ok(
+                ModelResponse(
+                    stop_reason=StopReason.OUTPUT_LIMIT,
+                )
+            ),
+        )
+
+    async def test_final_answer_request_explicitly_disables_tools(self) -> None:
+        self.request.tool_choice = "none"
+
+        result = await self.client.generate(self.request)
+
+        self.assertIsInstance(result, Ok)
+        self.assertEqual(
+            self.sdk.chat_completion.await_args.kwargs["tool_choice"], "none"
+        )
+        self.assertIsNone(self.sdk.chat_completion.await_args.kwargs["tools"])
 
     async def test_malformed_tool_arguments_return_error_without_retry(self) -> None:
         for arguments in ('{"a":', "[1, 2]", '"text"', "null"):
