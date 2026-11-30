@@ -39,12 +39,17 @@ class GaiaTask:
 
 
 def load_tasks(
-    level: int = 1, split: str = "validation", top_n: int | None = None
+    level: int = 1,
+    split: str = "validation",
+    top_n: int | None = None,
+    *,
+    include_attachments: bool = True,
 ) -> list[GaiaTask]:
     """Load one difficulty level from GAIA's 2023 dataset.
 
     Requires Hugging Face dataset access. Downloads are cached by datasets.
     Set top_n to return at most the first N tasks in dataset order; None loads all.
+    Set include_attachments=False to exclude file tasks before applying top_n.
     """
     if type(level) is not int or level not in (1, 2, 3):
         raise ValueError("GAIA level must be 1, 2, or 3.")
@@ -56,4 +61,9 @@ def load_tasks(
         return []
 
     rows = load_dataset("gaia-benchmark/GAIA", f"2023_level{level}", split=split)
-    return [GaiaTask.from_row(row) for row in islice(rows, top_n)]
+    eligible = (
+        row
+        for row in rows
+        if include_attachments or not (row.get("file_name") or row.get("file_path"))
+    )
+    return [GaiaTask.from_row(row) for row in islice(eligible, top_n)]

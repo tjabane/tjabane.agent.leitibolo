@@ -4,9 +4,9 @@ from collections.abc import AsyncGenerator, Iterable
 from contextlib import asynccontextmanager
 
 from agent_harness.agent.agent import Agent
-from agent_harness.config import ModelSettings
 from agent_harness.llm import HuggingFaceModelClient
 from agent_harness.tools import MathTool, WebSearchTool
+from evals.config import ModelSettings
 
 from .prompts import GAIA_PROMPT
 

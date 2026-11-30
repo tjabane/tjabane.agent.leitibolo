@@ -38,7 +38,15 @@ class EvalsCliTests(unittest.TestCase):
                     patch.dict(os.environ, {}, clear=True),
                     patch(
                         "sys.argv",
-                        ["evals", "--model", "test/model", "--top-n", "1", "--tools"],
+                        [
+                            "evals",
+                            "--model",
+                            "test/model",
+                            "--top-n",
+                            "1",
+                            "--exclude-attachments",
+                            "--tools",
+                        ],
                     ),
                     patch("evals.__main__.load_tasks", return_value=[task]) as load,
                     patch(
@@ -51,7 +59,9 @@ class EvalsCliTests(unittest.TestCase):
                     main()
                 self.assertEqual(exit_result.exception.code, code)
                 self.assertIn(f"{status}: test", output.getvalue())
-                load.assert_called_once_with(level=1, top_n=1)
+                load.assert_called_once_with(
+                    level=1, top_n=1, include_attachments=False
+                )
                 self.assertEqual(factory.call_args.kwargs["model"], "test/model")
                 client.__aexit__.assert_awaited_once()
 

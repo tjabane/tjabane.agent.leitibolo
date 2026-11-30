@@ -4,7 +4,7 @@ import argparse
 import asyncio
 from dataclasses import replace
 
-from agent_harness.config import ModelSettings
+from evals.config import ModelSettings
 
 from .agent_factory import create_agent
 from .evaluator import evaluate
@@ -25,7 +25,11 @@ async def run(args: argparse.Namespace) -> int:
         f"Loading GAIA level {args.level}: first {args.top_n} validation tasks...",
         flush=True,
     )
-    tasks = load_tasks(level=args.level, top_n=args.top_n)
+    tasks = load_tasks(
+        level=args.level,
+        top_n=args.top_n,
+        include_attachments=not args.exclude_attachments,
+    )
     if not tasks:
         raise ValueError("No GAIA tasks were loaded.")
 
@@ -71,6 +75,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Run GAIA validation evaluations.")
     parser.add_argument("--level", type=int, choices=(1, 2, 3), default=1)
     parser.add_argument("--top-n", type=positive_int, default=5)
+    parser.add_argument(
+        "--exclude-attachments",
+        action="store_true",
+        help="Exclude tasks with files before selecting the first N questions.",
+    )
     parser.add_argument("--model", help="Override MODEL_NAME.")
     parser.add_argument("--max-iterations", type=positive_int, default=10)
     parser.add_argument("--max-tokens", type=positive_int, default=2048)

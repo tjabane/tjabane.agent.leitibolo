@@ -25,13 +25,22 @@ tokens per request, and the `math` and `web_search` tools. Use `--model` to over
 `--tools math` to run with only the calculator. `--tools` with no names disables
 tools. Web search requires `TAVILY_API_KEY`.
 
+For the first ten Level 1 questions without attached files, use:
+
+```powershell
+uv run --env-file .env python -m evals --model google/gemma-4-31B-it --level 1 --top-n 10 --exclude-attachments
+```
+
+The attachment filter runs before the question limit, preserving dataset order.
+Links to external resources (such as YouTube) are not considered attachments.
+
 Agent construction lives in `evals.agent_factory`. The factory creates
 the model client and tools, supplies the instructions and limits, and closes the
 client when evaluation finishes:
 
 ```python
 from evals.agent_factory import create_agent
-from agent_harness.config import ModelSettings
+from evals.config import ModelSettings
 from evals.evaluator import evaluate
 from evals.gaia import load_tasks
 
@@ -72,6 +81,8 @@ the reference answer, attachment name and path, and annotator metadata.
 `split="test"` loads test tasks, whose reference answers may be unavailable.
 `top_n=5` returns the first five questions in dataset order (or fewer if the
 split is smaller). Omit `top_n` to load all questions; `top_n=0` returns an empty list.
+Use `load_tasks(level=1, top_n=10, include_attachments=False)` to select the first
+ten questions without attachments. By default, attachment tasks are included.
 Dataset access requires an authorized Hugging Face account. Downloads are cached.
 
 ```mermaid

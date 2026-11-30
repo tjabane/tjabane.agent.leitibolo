@@ -4,9 +4,8 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 from evals.agent_factory import create_agent
+from evals.config import ModelSettings
 from evals.prompts import GAIA_PROMPT
-
-from agent_harness.config import ModelSettings
 
 
 class AgentFactoryTests(unittest.IsolatedAsyncioTestCase):

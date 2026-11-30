@@ -1,35 +1,13 @@
 """Configuration validation and model settings from the environment."""
 
 import os
-import tempfile
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
-from agent_harness.config import DevEvalConfig, ModelSettings
+from evals.config import ModelSettings
 
 
 class ConfigTests(unittest.TestCase):
-    def test_rejects_invalid_config_before_running(self) -> None:
-        base = (
-            'name: basic\ninstructions: Answer.\nquery: Test?\nexpected_answer: "4"\n'
-        )
-        invalid = [
-            "[]",
-            "name: [",
-            base + "max_tokens: 0\n",
-            base + "max_iterations: true\n",
-            base + "unknown_setting: 1\n",
-            base.replace('expected_answer: "4"', "expected_answer: 4"),
-        ]
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "eval.yaml"
-            for text in invalid:
-                with self.subTest(config=text):
-                    path.write_text(text, encoding="utf-8")
-                    with self.assertRaises(ValueError):
-                        DevEvalConfig.load(path)
-
     def test_model_settings_read_environment_without_exposing_token(self) -> None:
         with patch.dict(
             os.environ,

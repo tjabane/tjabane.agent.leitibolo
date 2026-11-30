@@ -2,7 +2,7 @@
 
 A Python project scaffold for a reusable agent harness and GAIA evaluations.
 The agent runtime supports tool calls and hosted Hugging Face chat models.
-The dataset adapter and evaluation pipeline are placeholders.
+GAIA evaluations load dataset tasks, run the agent, and score extracted answers.
 
 ## Setup
 
@@ -12,10 +12,10 @@ Requires Python 3.11 or newer.
 python -m venv .venv
 .venv\Scripts\Activate.ps1
 python -m pip install -e .
-python -m agent_harness --help
+python -m evals --help
 ```
 
-The installed CLI is also available as `agent-harness`.
+Run evaluation commands from the repository root.
 
 ## Hugging Face models
 
@@ -90,7 +90,7 @@ agent = Agent("Search the web when needed.", client, tools=[WebSearchTool()])
 
 The tool returns JSON containing source titles, URLs, and relevant snippets.
 Search failures are raised for the agent to wrap in `Err` tool results. The
-marathon dev eval enables both web search and the math calculator.
+GAIA eval factory enables both web search and the math calculator by default.
 
 The `MathTool` calculator can also be supplied through `tools=[MathTool()]` after
 importing it from `agent_harness.tools`. It supports arithmetic, parentheses,
@@ -106,17 +106,15 @@ Results use normal Python integer/float arithmetic; `round` uses ties-to-even.
 - `src/agent_harness/tools/web_search.py`: Tavily web search tool implementation.
 - `src/agent_harness/tools/math.py`: arithmetic calculator tool implementation.
 - `src/agent_harness/sessions/`: persistence and lifecycle events.
-- `evals/gaia/`: dataset loading, evaluation execution, scoring, and reporting.
-- `evals/dev/`: basic development evaluation config and run instructions.
+- `evals/`: GAIA dataset loading, agent factory, evaluation execution, and scoring.
+- `evals/config.py`: evaluation model settings read from the environment.
 - `tests/`: unit and integration tests.
 - `data/gaia/`: local dataset and attachments; ignored by Git.
 - `.runs/gaia/`: local predictions, traces, scores, and reports; ignored by Git.
 
-See [the GAIA evaluation guide](evals/gaia/README.md) for implementation boundaries.
+See [the evaluation guide](evals/README.md) for setup and options. To run Gemma
+on the first ten Level 1 questions without attachments:
 
-For a basic runnable evaluation, see [development evaluations](evals/dev/README.md).
-Check the default config with `uv run agent-harness eval --dry-run`, then run it
-with `uv run agent-harness eval` using your `HF_TOKEN`. The default eval selects
-the GAIA marathon question and `google/gemma-4-31B-it`;
-`MODEL_NAME` can override the model. Use `--config evals/dev/basic.yaml` for the
-original arithmetic check.
+```powershell
+uv run --env-file .env python -m evals --model google/gemma-4-31B-it --top-n 10 --exclude-attachments
+```

@@ -11,14 +11,10 @@ requires-python = ">=3.11"
 dependencies = [
     "datasets>=4.0.0",
     "huggingface-hub>=2.5.0",
-    "pyyaml>=6.0.2",
 ]
 
 [dependency-groups]
 dev = ["ruff>=0.14.0"]
-
-[project.scripts]
-agent-harness = "agent_harness.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
