@@ -1,6 +1,6 @@
 """The context and its ordered event history."""
-from typing import Iterable
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from uuid import uuid4

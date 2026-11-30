@@ -2,8 +2,9 @@
 
 from abc import ABC, abstractmethod
 
-from .types import ModelRequest, ModelResponse
 from agent_harness.library.result import Result
+
+from .types import ModelRequest, ModelResponse
 
 
 class ModelClient(ABC):
