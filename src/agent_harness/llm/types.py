@@ -25,6 +25,22 @@ class StopReason(StrEnum):
     CONTENT_FILTER = "content_filter"
     UNKNOWN = "unknown"
 
+    @property
+    def error_message(self) -> str:
+        """Describe a stop reason that did not produce a usable answer or call."""
+        return _STOP_REASON_ERRORS[self]
+
+
+_STOP_REASON_ERRORS = {
+    StopReason.COMPLETED: "Completed response contained no model answer.",
+    StopReason.STOP_SEQUENCE: "Stop-sequence response contained no model answer.",
+    StopReason.TOOL_CALL: "Tool-call response contained no tool calls.",
+    StopReason.OUTPUT_LIMIT: "Model output limit reached.",
+    StopReason.REFUSAL: "Model refused the request.",
+    StopReason.CONTENT_FILTER: "Model output was blocked by a content filter.",
+    StopReason.UNKNOWN: "Unknown model stop reason.",
+}
+
 
 @dataclass
 class ModelResponse:

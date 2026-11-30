@@ -9,15 +9,6 @@ from agent_harness.library.result import Err, Ok, Result
 from agent_harness.llm import ModelClient, ModelRequest, StopReason
 from agent_harness.llm.types import ModelResponse
 
-_STOP_REASON_ERRORS = {
-    StopReason.COMPLETED: "Completed response contained no model answer.",
-    StopReason.STOP_SEQUENCE: "Stop-sequence response contained no model answer.",
-    StopReason.TOOL_CALL: "Tool-call response contained no tool calls.",
-    StopReason.OUTPUT_LIMIT: "Model output limit reached.",
-    StopReason.REFUSAL: "Model refused the request.",
-    StopReason.CONTENT_FILTER: "Model output was blocked by a content filter.",
-}
-
 
 @dataclass
 class AgentResult:
@@ -76,11 +67,7 @@ class Agent:
                     continue
 
             return AgentResult(
-                result=Err(
-                    error=_STOP_REASON_ERRORS.get(
-                        response.stop_reason, "Unknown model stop reason."
-                    )
-                ),
+                result=Err(error=response.stop_reason.error_message),
                 context=context,
             )
         return AgentResult(
