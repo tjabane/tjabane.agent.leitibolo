@@ -45,6 +45,10 @@ async def run_evaluation():
 The factory also accepts custom `instructions`, `tool_names`, `max_iterations`,
 and `max_tokens`.
 
+The default instructions are GAIA's recommended system prompt, stored in
+`evals/prompts.py`. It requests the `FINAL ANSWER:` template and specifies number,
+text, and list formatting. The agent may include reasoning before the final line.
+
 The command prints each task's answer, reference, outcome, and duration, followed
 by totals. Results are kept in memory. Exit codes are 0 when every selected task
 passes, 1 for incorrect answers, errors, or unscored tasks, and 2 for invalid
@@ -116,12 +120,16 @@ async def evaluate_agent(agent):
     return results
 ```
 
-Each `EvalResult` holds the original task, agent result (including conversation
-context), correctness, duration, and any error. `evaluate_task(task, agent)` runs a
+Each `EvalResult` holds the original task, extracted answer, agent result (including
+the raw response and conversation context), correctness, duration, and any error.
+`evaluate_task(task, agent)` runs a
 single task. Each agent run starts with a fresh context.
 
-The current scorer compares final answers exactly after trimming surrounding
-whitespace; it does not implement the official GAIA scoring rules. `correct` is
+The evaluator extracts the text after the last `FINAL ANSWER:` marker and removes
+Markdown bold markers. If no marker is present, it uses the entire response.
+The current scorer compares extracted answers exactly after trimming surrounding
+whitespace; it does not implement the official GAIA scoring rules or convert units.
+`correct` is
 `True` or `False` for scored answers and `None` for unscored tasks. Agent failures
 retain their error and context when available. Tasks without a public reference
 answer run but remain unscored. Attachment tasks return an unsupported error

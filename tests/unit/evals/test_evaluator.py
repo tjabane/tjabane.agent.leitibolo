@@ -4,7 +4,7 @@ import asyncio
 import unittest
 from unittest.mock import AsyncMock
 
-from evals.evaluator import evaluate, evaluate_task, score_answer
+from evals.evaluator import evaluate, evaluate_task, extract_final_answer, score_answer
 from evals.gaia import GaiaTask
 
 from agent_harness.agent.agent import Agent
@@ -27,6 +27,28 @@ def task(**changes) -> GaiaTask:
 
 
 class EvaluatorTests(unittest.IsolatedAsyncioTestCase):
+    async def test_scores_extracted_answer_and_preserves_raw_response(self):
+        response = "Adding the two numbers gives four.\nFINAL ANSWER: **4**"
+        self.client.generate.return_value = Ok(
+            ModelResponse(StopReason.COMPLETED, [ModelMessage(response)])
+        )
+        result = await evaluate_task(task(), self.agent)
+        self.assertTrue(result.correct)
+        self.assertEqual(result.answer, "4")
+        self.assertEqual(result.agent_result.result, Ok(response))
+        self.assertEqual(
+            result.agent_result.context.events[-1].message.content, response
+        )
+
+    def test_extracts_last_final_answer_or_falls_back_to_plain_response(self):
+        self.assertEqual(
+            extract_final_answer("FINAL ANSWER: 3\nCorrection\nfinal answer: **4**"),
+            "4",
+        )
+        self.assertEqual(extract_final_answer(" 4\n"), "4")
+        self.assertEqual(extract_final_answer("FINAL ANSWER: 1, 2, 3"), "1, 2, 3")
+        self.assertEqual(extract_final_answer("FINAL ANSWER:"), "")
+
     def setUp(self) -> None:
         self.client = AsyncMock(spec=ModelClient)
         self.agent = Agent("Return only the answer.", self.client, tools=[])

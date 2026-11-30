@@ -1,5 +1,6 @@
 """Run GAIA tasks through an agent and score the answers."""
 
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from time import perf_counter
@@ -17,6 +18,14 @@ class EvalResult:
     correct: bool | None
     duration_seconds: float
     error: str | None = None
+    answer: str | None = None
+
+
+def extract_final_answer(response: str) -> str:
+    """Take the last FINAL ANSWER line, falling back to the complete response."""
+    matches = re.findall(r"FINAL ANSWER:\s*([^\r\n]*)", response, flags=re.IGNORECASE)
+    answer = matches[-1] if matches else response
+    return answer.replace("**", "").strip()
 
 
 def score_answer(prediction: str, reference: str) -> bool:
@@ -48,13 +57,14 @@ async def evaluate_task(task: GaiaTask, agent: Agent) -> EvalResult:
     if isinstance(run.result, Err):
         return EvalResult(task, run, None, duration, run.result.error)
 
+    answer = extract_final_answer(run.result.value)
     reference = task.final_answer
     correct = (
-        score_answer(run.result.value, reference)
+        score_answer(answer, reference)
         if reference is not None and reference.strip()
         else None
     )
-    return EvalResult(task, run, correct, duration)
+    return EvalResult(task, run, correct, duration, answer=answer)
 
 
 async def evaluate(tasks: Iterable[GaiaTask], agent: Agent) -> list[EvalResult]:

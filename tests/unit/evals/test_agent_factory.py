@@ -4,11 +4,24 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 from evals.agent_factory import create_agent
+from evals.prompts import GAIA_PROMPT
 
 from agent_harness.config import ModelSettings
 
 
 class AgentFactoryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_default_instructions_use_gaia_prompt(self):
+        client = AsyncMock()
+        client.__aenter__.return_value = client
+        with patch("evals.agent_factory.HuggingFaceModelClient", return_value=client):
+            async with create_agent(
+                ModelSettings("test-model", token="hf-token"),
+                tool_names=[],
+            ) as agent:
+                self.assertIs(agent.model_client, client)
+                self.assertEqual(agent.instructions, GAIA_PROMPT)
+        client.__aexit__.assert_awaited_once()
+
     async def test_configures_agent_and_closes_client_after_caller_error(self):
         client = AsyncMock()
         client.__aenter__.return_value = client

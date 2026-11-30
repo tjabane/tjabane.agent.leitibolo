@@ -5,7 +5,6 @@ import asyncio
 from dataclasses import replace
 
 from agent_harness.config import ModelSettings
-from agent_harness.library.result import Ok
 
 from .agent_factory import create_agent
 from .evaluator import evaluate
@@ -51,10 +50,8 @@ async def run(args: argparse.Namespace) -> int:
         )
         print(f"\n{status}: {result.task.task_id} ({result.duration_seconds:.2f}s)")
         print(f"Question: {result.task.question}")
-        if result.agent_result is not None and isinstance(
-            result.agent_result.result, Ok
-        ):
-            print(f"Answer: {result.agent_result.result.value!r}")
+        if result.answer is not None:
+            print(f"Answer: {result.answer!r}")
         print(f"Reference: {result.task.final_answer!r}")
         if result.error is not None:
             print(f"Error: {result.error}")

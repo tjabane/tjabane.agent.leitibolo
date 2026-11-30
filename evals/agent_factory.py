@@ -8,15 +8,14 @@ from agent_harness.config import ModelSettings
 from agent_harness.llm import HuggingFaceModelClient
 from agent_harness.tools import MathTool, WebSearchTool
 
+from .prompts import GAIA_PROMPT
+
 
 @asynccontextmanager
 async def create_agent(
     settings: ModelSettings,
     *,
-    instructions: str = (
-        "Answer the question accurately. Use the available tools when needed. "
-        "Follow the requested units and rounding. Return only the final answer."
-    ),
+    instructions: str = GAIA_PROMPT,
     tool_names: Iterable[str] = ("math", "web_search"),
     max_iterations: int = 10,
     max_tokens: int = 2048,
