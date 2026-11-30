@@ -3,9 +3,19 @@
 Small, editable checks for the agent during development. These are separate from
 GAIA benchmark evaluations.
 
-`basic.yaml` asks "What is 2 + 2?" without tools. A run passes when its answer,
-with surrounding whitespace removed, equals `4`. Reference answers are used only
-by the scorer and are not included in model requests.
+The default `marathon.yaml` selects GAIA Level 1 validation task
+`e1fc63a2-da7a-432f-be78-7c4a95598703`: the Eliud Kipchoge Earth-to-Moon marathon
+pace question. Its question and reference answer are loaded from
+`gaia-benchmark/GAIA`, configuration `2023_level1`, split `validation`.
+Your Hugging Face account must have access to the dataset; the first run downloads
+and caches it. Even dry-run resolves the selected task, but does not call the model.
+
+Reference answers are used only by the scorer and are not included in model
+requests. Scoring compares the answer with surrounding whitespace removed.
+This runner currently supplies no web-search or calculator tools, so the model
+must answer using its own knowledge and reasoning.
+
+`basic.yaml` retains the original "What is 2 + 2?" smoke check.
 
 From the repository root, validate the configuration without making an API call:
 
@@ -13,7 +23,7 @@ From the repository root, validate the configuration without making an API call:
 uv run agent-harness eval --dry-run
 ```
 
-The basic eval uses `meta-models/Muse-Glimmer-30B`. It reads your existing
+The eval uses `meta-models/Muse-Glimmer-30B`. It reads your existing
 `HF_TOKEN` environment variable. Run it with:
 
 ```powershell

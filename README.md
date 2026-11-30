@@ -89,5 +89,7 @@ See [the GAIA evaluation guide](evals/gaia/README.md) for implementation boundar
 
 For a basic runnable evaluation, see [development evaluations](evals/dev/README.md).
 Check the default config with `uv run agent-harness eval --dry-run`, then run it
-with `uv run agent-harness eval` using your `HF_TOKEN`. The basic eval selects
-`meta-models/Muse-Glimmer-30B`; `MODEL_NAME` can override it.
+with `uv run agent-harness eval` using your `HF_TOKEN`. The default eval selects
+the GAIA marathon question and `meta-models/Muse-Glimmer-30B`;
+`MODEL_NAME` can override the model. Use `--config evals/dev/basic.yaml` for the
+original arithmetic check.

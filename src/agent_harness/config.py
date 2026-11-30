@@ -29,11 +29,12 @@ class ModelSettings:
 class DevEvalConfig:
     name: str
     instructions: str
-    query: str
-    expected_answer: str
+    query: str = ""
+    expected_answer: str = ""
     max_iterations: int = 3
     max_tokens: int = 128
     model: str | None = None
+    task_id: str | None = None
 
     @classmethod
     def load(cls, path: Path) -> "DevEvalConfig":
@@ -50,9 +51,20 @@ class DevEvalConfig:
             raise ValueError(
                 f"Unknown evaluation settings: {', '.join(sorted(unknown))}"
             )
-        for key in ("name", "instructions", "query", "expected_answer"):
+        for key in ("name", "instructions"):
             if not isinstance(data.get(key), str) or not data[key].strip():
                 raise ValueError(f"Evaluation setting '{key}' must be nonempty text.")
+        if "task_id" in data:
+            if not isinstance(data["task_id"], str) or not data["task_id"].strip():
+                raise ValueError("Evaluation setting 'task_id' must be nonempty text.")
+            if "query" in data or "expected_answer" in data:
+                raise ValueError("Use either a GAIA task_id or query/expected_answer.")
+        else:
+            for key in ("query", "expected_answer"):
+                if not isinstance(data.get(key), str) or not data[key].strip():
+                    raise ValueError(
+                        f"Evaluation setting '{key}' must be nonempty text."
+                    )
         if "model" in data and (
             not isinstance(data["model"], str) or not data["model"].strip()
         ):

@@ -1,0 +1,8 @@
+name: gaia-marathon
+model: meta-models/Muse-Glimmer-30B
+task_id: e1fc63a2-da7a-432f-be78-7c4a95598703
+instructions: >-
+  Answer the question accurately. Follow the question's requested units and
+  rounding. Return only the final answer, without explanation or comma separators.
+max_iterations: 3
+max_tokens: 2048

@@ -5,7 +5,7 @@ import asyncio
 from pathlib import Path
 
 from agent_harness.config import DevEvalConfig, ModelSettings
-from agent_harness.dev_eval import run_dev_eval
+from agent_harness.dev_eval import resolve_dev_eval, run_dev_eval
 from agent_harness.llm import HuggingFaceModelClient
 
 
@@ -19,7 +19,8 @@ async def _evaluate(args: argparse.Namespace, config: DevEvalConfig) -> int:
     ) as client:
         report, path = await run_dev_eval(config, settings, client, args.output_dir)
     print(f"{report['status'].upper()}: {config.name}")
-    print(f"Answer: {report['answer']!r}; expected: {config.expected_answer!r}")
+    expected = report["config"]["expected_answer"]
+    print(f"Answer: {report['answer']!r}; expected: {expected!r}")
     if report["error"] is not None:
         print(f"Error: {report['error']}")
     print(f"Report: {path}")
@@ -32,7 +33,9 @@ def main() -> None:
     )
     commands = parser.add_subparsers(dest="command")
     evaluate = commands.add_parser("eval", help="Run one development evaluation.")
-    evaluate.add_argument("--config", type=Path, default=Path("evals/dev/basic.yaml"))
+    evaluate.add_argument(
+        "--config", type=Path, default=Path("evals/dev/marathon.yaml")
+    )
     evaluate.add_argument("--output-dir", type=Path, default=Path(".runs/dev"))
     evaluate.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
@@ -42,6 +45,7 @@ def main() -> None:
     try:
         config = DevEvalConfig.load(args.config)
         if args.dry_run:
+            config = resolve_dev_eval(config)
             settings = ModelSettings.from_env(default_model=config.model)
             print(f"READY: {config.name}")
             print(f"Model: {settings.model}; provider: {settings.provider}")

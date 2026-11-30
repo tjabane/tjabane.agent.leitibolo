@@ -9,12 +9,42 @@ from unittest.mock import AsyncMock, patch
 
 from agent_harness.agent.messages import ModelMessage, UserMessage
 from agent_harness.config import DevEvalConfig, ModelSettings
-from agent_harness.dev_eval import run_dev_eval
+from agent_harness.dev_eval import resolve_dev_eval, run_dev_eval
 from agent_harness.library.result import Err, Ok
 from agent_harness.llm import ModelClient, ModelResponse, StopReason
 
 
 class DevEvalTests(unittest.IsolatedAsyncioTestCase):
+    async def test_gaia_reference_is_used_for_scoring_but_not_model_input(self) -> None:
+        config = DevEvalConfig(
+            name="gaia-test", instructions="Answer the question.", task_id="test-task"
+        )
+        row = {
+            "task_id": "test-task",
+            "Question": "A synthetic marathon question?",
+            "Final answer": "private-reference",
+            "file_name": "",
+        }
+        client = AsyncMock(spec=ModelClient)
+        client.generate.return_value = Ok(
+            ModelResponse(StopReason.COMPLETED, [ModelMessage("private-reference")])
+        )
+        with (
+            patch("agent_harness.dev_eval.load_dataset", return_value=[row]) as load,
+            tempfile.TemporaryDirectory() as tmp,
+        ):
+            report, _ = await run_dev_eval(
+                config, ModelSettings("test/model"), client, Path(tmp)
+            )
+        load.assert_called_once_with(
+            "gaia-benchmark/GAIA", "2023_level1", split="validation"
+        )
+        request = client.generate.await_args.args[0]
+        self.assertEqual(request.messages, [UserMessage(row["Question"])])
+        self.assertNotIn("private-reference", repr(request))
+        self.assertTrue(report["passed"])
+        self.assertEqual(report["config"]["task_id"], "test-task")
+
     async def test_scores_answers_and_preserves_error_context(self) -> None:
         config = DevEvalConfig(
             name="basic",
@@ -60,6 +90,29 @@ class DevEvalTests(unittest.IsolatedAsyncioTestCase):
 
 
 class DevEvalConfigTests(unittest.TestCase):
+    def test_marathon_config_selects_gaia_task_without_embedded_reference(self) -> None:
+        root = Path(__file__).resolve().parents[2]
+        config = DevEvalConfig.load(root / "evals/dev/marathon.yaml")
+        self.assertEqual(config.task_id, "e1fc63a2-da7a-432f-be78-7c4a95598703")
+        self.assertEqual(config.query, "")
+        self.assertEqual(config.expected_answer, "")
+
+    def test_gaia_resolver_rejects_missing_tasks_and_unsupported_attachments(
+        self,
+    ) -> None:
+        config = DevEvalConfig(name="test", instructions="Answer.", task_id="test-task")
+        for rows, message in [
+            ([], "was not found"),
+            ([{"task_id": "test-task", "file_name": "attachment.pdf"}], "attachments"),
+            ([{"task_id": "test-task", "Question": "Question?"}], "reference answer"),
+        ]:
+            with (
+                self.subTest(message=message),
+                patch("agent_harness.dev_eval.load_dataset", return_value=rows),
+                self.assertRaisesRegex(ValueError, message),
+            ):
+                resolve_dev_eval(config)
+
     def test_loads_basic_evaluation(self) -> None:
         root = Path(__file__).resolve().parents[2]
         config = DevEvalConfig.load(root / "evals/dev/basic.yaml")
