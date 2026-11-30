@@ -1,7 +1,0 @@
-name: basic-arithmetic
-model: meta-models/Muse-Glimmer-30B
-instructions: Answer the question with only the final number. Do not explain.
-query: What is 2 + 2?
-expected_answer: "4"
-max_iterations: 3
-max_tokens: 128

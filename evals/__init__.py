@@ -1,1 +1,1 @@
-"""Evaluation infrastructure."""
+"""Evaluation datasets and tooling."""

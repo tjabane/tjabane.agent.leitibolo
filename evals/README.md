@@ -1,0 +1,150 @@
+# Evaluation design
+
+Proposed structure: dataset → agent execution → scoring → report.
+The evaluation runner coordinates these pieces.
+
+## Running from the command line
+
+From the repository root, set `MODEL_NAME` to a hosted Hugging Face chat model
+with tool support, and configure `HF_TOKEN` and `TAVILY_API_KEY` in your shell.
+An existing Hugging Face login can also supply the token.
+
+```powershell
+uv run python -m evals --level 1 --top-n 5
+```
+
+To load settings from your existing `.env` file:
+
+```powershell
+uv run --env-file .env python -m evals --level 1 --top-n 5
+```
+
+The defaults are level 1, five validation tasks, ten model turns, 2048 output
+tokens per request, and the `math` and `web_search` tools. Use `--model` to override
+`MODEL_NAME`, `--max-iterations` and `--max-tokens` to change limits, or
+`--tools math` to run with only the calculator. `--tools` with no names disables
+tools. Web search requires `TAVILY_API_KEY`.
+
+Agent construction lives in `evals.agent_factory`. The factory creates
+the model client and tools, supplies the instructions and limits, and closes the
+client when evaluation finishes:
+
+```python
+from evals.agent_factory import create_agent
+from agent_harness.config import ModelSettings
+from evals.evaluator import evaluate
+from evals.gaia import load_tasks
+
+
+async def run_evaluation():
+    tasks = load_tasks(level=1, top_n=5)
+    async with create_agent(ModelSettings.from_env()) as agent:
+        return await evaluate(tasks, agent)
+```
+
+The factory also accepts custom `instructions`, `tool_names`, `max_iterations`,
+and `max_tokens`.
+
+The command prints each task's answer, reference, outcome, and duration, followed
+by totals. Results are kept in memory. Exit codes are 0 when every selected task
+passes, 1 for incorrect answers, errors, or unscored tasks, and 2 for invalid
+configuration. `python -m evals --help` lists the options.
+
+## Reading GAIA tasks
+
+Run from the repository root:
+
+```python
+from evals.gaia import load_tasks
+
+tasks = load_tasks(level=1, top_n=5)
+task = tasks[0]
+print(task.task_id, task.level, task.question)
+```
+
+`GaiaTask` represents a complete dataset row with Python field names. It retains
+the reference answer, attachment name and path, and annotator metadata.
+`load_tasks()` accepts levels 1, 2, or 3 and defaults to the validation split;
+`split="test"` loads test tasks, whose reference answers may be unavailable.
+`top_n=5` returns the first five questions in dataset order (or fewer if the
+split is smaller). Omit `top_n` to load all questions; `top_n=0` returns an empty list.
+Dataset access requires an authorized Hugging Face account. Downloads are cached.
+
+```mermaid
+flowchart LR
+    D[Dataset row] --> C[Evaluation case]
+    C -->|Question and attachments| A[Agent]
+    A --> R[Answer and execution trace]
+    C -->|Reference answer| S[Scorer]
+    R --> S
+    S --> E[Evaluation result]
+    E --> P[Aggregate report]
+```
+
+The runner owns the complete case. The agent receives only the question and
+attachments; the reference answer and annotator's solution stay with the
+evaluator.
+
+## Components
+
+| Component | Responsibility | Example contents |
+| --- | --- | --- |
+| `GaiaTask` | Represent the original dataset row | Question, level, reference answer, files, annotator metadata |
+| `EvalCase` | Represent a task independently of GAIA | ID, input, attachments, expected answer, metadata |
+| `AgentResult` | Record what the agent did | Answer, error, conversation, tool calls, usage |
+| `Score` | Record a grading decision | Metric, value, explanation |
+| `EvalResult` | Associate execution and scores with a case | Case ID, agent result, scores, duration |
+| `Experiment` | Describe one run across a dataset | Agent configuration, dataset version, results, totals |
+
+Begin with `GaiaTask` directly. Introduce `EvalCase` when another dataset needs
+the same evaluation pipeline.
+
+## Evaluating tasks
+
+Pass the loaded tasks and a configured `Agent` to `evaluate()`:
+
+```python
+from evals.evaluator import evaluate
+from evals.gaia import load_tasks
+
+
+async def evaluate_agent(agent):
+    tasks = load_tasks(level=1, top_n=5)
+    results = await evaluate(tasks, agent)
+    for result in results:
+        print(result.task.task_id, result.correct, result.error)
+    return results
+```
+
+Each `EvalResult` holds the original task, agent result (including conversation
+context), correctness, duration, and any error. `evaluate_task(task, agent)` runs a
+single task. Each agent run starts with a fresh context.
+
+The current scorer compares final answers exactly after trimming surrounding
+whitespace; it does not implement the official GAIA scoring rules. `correct` is
+`True` or `False` for scored answers and `None` for unscored tasks. Agent failures
+retain their error and context when available. Tasks without a public reference
+answer run but remain unscored. Attachment tasks return an unsupported error
+without running the agent. An empty task selection raises `ValueError`.
+
+These modules can be imported from the repository root; they do not depend on the
+old development eval CLI.
+
+## Evaluating a dataset
+
+The runner currently executes tasks sequentially, using the agent's configured
+iteration limit, and returns results in memory. Failures do not stop later tasks;
+cancellation propagates to the caller. Persistence and aggregate reports are
+future steps. A report can aggregate accuracy overall and by level, alongside
+errors, latency, and token usage when available.
+
+Keep `GaiaTask` as data, `Agent` as execution, and scoring as a separate function.
+This allows different agents to run against the same questions and grading to
+change independently of agent execution.
+
+## References
+
+- [Inspect tutorial](https://inspect.aisi.org.uk/tutorial.html): evaluations combine
+  a dataset, solver, and scorer.
+- [LangSmith evaluation concepts](https://github.com/langchain-ai/docs/blob/main/src/langsmith/evaluation-concepts.mdx):
+  experiments capture example outputs, scores, and execution traces.

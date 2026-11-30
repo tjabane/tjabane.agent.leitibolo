@@ -1,0 +1,67 @@
+"""Run the evaluation entry point without external services."""
+
+import io
+import os
+import unittest
+from contextlib import redirect_stdout
+from unittest.mock import AsyncMock, patch
+
+from evals.__main__ import main
+from evals.gaia import GaiaTask
+
+from agent_harness.agent.messages import ModelMessage
+from agent_harness.library.result import Err, Ok
+from agent_harness.llm import ModelResponse, StopReason
+
+
+class EvalsCliTests(unittest.TestCase):
+    def test_entry_point_uses_explicit_model_without_environment_model(self):
+        task = GaiaTask.from_row(
+            {
+                "task_id": "test",
+                "Question": "Add two and two.",
+                "Level": "1",
+                "Final answer": "4",
+            }
+        )
+        for response, status, code in (
+            (Ok(ModelResponse(StopReason.COMPLETED, [ModelMessage("4")])), "PASS", 0),
+            (Ok(ModelResponse(StopReason.COMPLETED, [ModelMessage("5")])), "FAIL", 1),
+            (Err("Model unavailable"), "ERROR", 1),
+        ):
+            with self.subTest(status=status):
+                client = AsyncMock()
+                client.__aenter__.return_value = client
+                client.generate.return_value = response
+                output = io.StringIO()
+                with (
+                    patch.dict(os.environ, {}, clear=True),
+                    patch(
+                        "sys.argv",
+                        ["evals", "--model", "test/model", "--top-n", "1", "--tools"],
+                    ),
+                    patch("evals.__main__.load_tasks", return_value=[task]) as load,
+                    patch(
+                        "evals.agent_factory.HuggingFaceModelClient",
+                        return_value=client,
+                    ) as factory,
+                    redirect_stdout(output),
+                    self.assertRaises(SystemExit) as exit_result,
+                ):
+                    main()
+                self.assertEqual(exit_result.exception.code, code)
+                self.assertIn(f"{status}: test", output.getvalue())
+                load.assert_called_once_with(level=1, top_n=1)
+                self.assertEqual(factory.call_args.kwargs["model"], "test/model")
+                client.__aexit__.assert_awaited_once()
+
+    def test_zero_top_n_fails_before_loading_tasks(self):
+        with (
+            patch("sys.argv", ["evals", "--top-n", "0"]),
+            patch("evals.__main__.load_tasks") as load,
+            patch("sys.stderr", new_callable=io.StringIO),
+            self.assertRaises(SystemExit) as exit_result,
+        ):
+            main()
+        self.assertEqual(exit_result.exception.code, 2)
+        load.assert_not_called()

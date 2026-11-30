@@ -69,9 +69,13 @@ client. Cancellation propagates to the caller.
 Run the offline tests and lint checks with:
 
 ```powershell
-uv run python -m unittest discover -s tests/unit -v
+uv run python -m unittest discover -s tests/unit -t . -v
 uv run ruff check .
 ```
+
+Unit tests mirror the modules they exercise: `src/agent_harness/` maps to
+`tests/unit/agent_harness/`, and `evals/` maps to `tests/unit/evals/`.
+Use `-t .` for discovery so test packages are imported under `tests.unit`.
 
 ## Web search tool
 

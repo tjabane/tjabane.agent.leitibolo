@@ -1,1 +1,0 @@
-"""GAIA-specific evaluation infrastructure."""
