@@ -3,6 +3,8 @@
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from agent_harness.library.result import Result
+
 
 @dataclass
 class UserMessage:
@@ -27,7 +29,7 @@ class ToolCall:
 @dataclass
 class ToolResult:
     call_id: str
-    content: str
+    outcome: Result[str, str]
     type: Literal["tool_result"] = field(default="tool_result", init=False)
 
 

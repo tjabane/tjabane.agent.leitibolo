@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from agent_harness.agent.messages import UserMessage, ModelMessage, ToolCall, ToolResult
 from agent_harness.agent.context import Context
 from agent_harness.llm import ModelClient, ModelRequest, StopReason
+from agent_harness.library.result import Err, Ok
 
 @dataclass
 class AgentResult:
@@ -21,7 +22,7 @@ class Agent:
 
     async def run(self, query: str) -> AgentResult:
         context: Context = Context()
-        context.add_event(UserMessage(content=query))
+        context.add_event(message=UserMessage(content=query))
         for _ in range(self.max_iterations):
             request = ModelRequest(
                 instructions=self.instructions,
@@ -35,23 +36,25 @@ class Agent:
                         context.add_event(message)
                         return AgentResult(result=message.content, context=context)
             if response.stop_reason == StopReason.TOOL_CALL:
-                tool_calls = [message for message in response.messages if isinstance(message, ToolCall)]
-                tool_results =  await self._execute_tool_calls(tool_calls, context)
-                
-                    
+                tool_calls: list[ToolCall] = [message for message in response.messages if isinstance(message, ToolCall)]
+                context.add_events(messages=tool_calls)
+                tool_results: list[ToolResult] = await self._execute_tool_calls(tool_calls)
+                context.add_events(messages=tool_results)
+
         raise RuntimeError("Max iterations reached without a final result.")
 
-    async def _execute_tool_calls(self, tool_calls: list[ToolCall], context: Context) -> list[ToolResult]:
-        tools_by_name = {tool.definition.name: tool for tool in self.tools}
-        tool_results = []
+    async def _execute_tool_calls(self, tool_calls: list[ToolCall]) -> list[ToolResult]:
+        tools_by_name: dict[str, Tool] = {tool.definition.name: tool for tool in self.tools}
+        tool_results: list[ToolResult] = []
         for tool_call in tool_calls:
-            context.add_event(tool_call)
-            tool = tools_by_name.get(tool_call.name)
-            if tool is None:
-                raise ValueError(f"Unknown tool: {tool_call.name}")
-
-            content = tool.execute(**tool_call.arguments)
-            tool_result = ToolResult(call_id=tool_call.call_id, content=content)
-            context.add_event(message=tool_result)
-            tool_results.append(tool_result)
+            try:
+                tool: Tool | None = tools_by_name.get(tool_call.name)
+                if tool is None:
+                    raise ValueError(f"Unknown tool: {tool_call.name}")
+                content: str = tool.execute(**tool_call.arguments)
+                tool_result: ToolResult = ToolResult(call_id=tool_call.call_id, outcome=Ok(value=content))
+                tool_results.append(tool_result)
+            except Exception as error:
+                tool_result: ToolResult = ToolResult(call_id=tool_call.call_id, outcome=Err(error=f"{type(error).__name__}: {error}"))
+                tool_results.append(tool_result)
         return tool_results

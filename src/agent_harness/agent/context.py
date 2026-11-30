@@ -1,4 +1,5 @@
 """The context and its ordered event history."""
+from typing import Iterable
 
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -34,3 +35,7 @@ class Context:
         event = Event(run_id=self.run_id, message=message)
         self._events.append(event)
         return event
+
+    def add_events(self, messages: Iterable[Message]) -> None:
+        for message in messages:
+            self.add_event(message=message)
