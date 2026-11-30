@@ -3,10 +3,11 @@
 from abc import ABC, abstractmethod
 
 from .types import ModelRequest, ModelResponse
+from agent_harness.library.result import Result
 
 
 class ModelClient(ABC):
     @abstractmethod
-    async def generate(self, request: ModelRequest) -> ModelResponse:
+    async def generate(self, request: ModelRequest) -> Result[ModelResponse, str]:
         """Generate a response without executing tools or modifying context."""
         ...

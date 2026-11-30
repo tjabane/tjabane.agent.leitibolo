@@ -8,15 +8,15 @@ from agent_harness.agent.agent import Agent
 from agent_harness.agent.messages import ModelMessage, ToolCall, ToolResult, UserMessage
 from agent_harness.agent.tool import Tool, ToolDefinition
 from agent_harness.llm import ModelClient, ModelRequest, ModelResponse, StopReason
-from agent_harness.library.result import Err, Ok
+from agent_harness.library.result import Err, Ok, Result
 
 
 class FakeModelClient(ModelClient):
-    async def generate(self, request: ModelRequest) -> ModelResponse:
-        return ModelResponse(
+    async def generate(self, request: ModelRequest) -> Result[ModelResponse, str]:
+        return Ok(ModelResponse(
             stop_reason=StopReason.COMPLETED,
             messages=[ModelMessage(content="4")],
-        )
+        ))
 
 
 class AddTool(Tool):
@@ -45,22 +45,64 @@ class ToolCallingModelClient(ModelClient):
     def __init__(self) -> None:
         self.requests: list[ModelRequest] = []
 
-    async def generate(self, request: ModelRequest) -> ModelResponse:
+    async def generate(self, request: ModelRequest) -> Result[ModelResponse, str]:
         self.requests.append(request)
         if len(self.requests) == 1:
-            return ModelResponse(
+            return Ok(ModelResponse(
                 stop_reason=StopReason.TOOL_CALL,
                 messages=[
                     ToolCall(call_id="call_1", name="add", arguments={"a": 2, "b": 2})
                 ],
-            )
-        return ModelResponse(
+            ))
+        return Ok(ModelResponse(
             stop_reason=StopReason.COMPLETED,
             messages=[ModelMessage(content="4")],
-        )
+        ))
 
 
 class AgentTests(unittest.IsolatedAsyncioTestCase):
+    async def test_run_returns_model_failure_with_context_without_retrying(self) -> None:
+        tool = AddTool()
+        model_client = AsyncMock(spec=ModelClient)
+        model_client.generate.return_value = Err("TimeoutError: Request timed out")
+        agent = Agent("Answer the question.", model_client, [tool])
+
+        result = await agent.run("What is 2 + 2?")
+
+        self.assertEqual(result.result, Err("TimeoutError: Request timed out"))
+        self.assertEqual(
+            [event.message for event in result.context.events],
+            [UserMessage(content="What is 2 + 2?")],
+        )
+        model_client.generate.assert_awaited_once()
+        self.assertEqual(tool.calls, [])
+
+    async def test_run_preserves_tool_history_when_next_model_request_fails(self) -> None:
+        tool = AddTool()
+        tool_call = ToolCall(
+            call_id="call_1", name="add", arguments={"a": 2, "b": 2}
+        )
+        model_client = AsyncMock(spec=ModelClient)
+        model_client.generate.side_effect = [
+            Ok(ModelResponse(stop_reason=StopReason.TOOL_CALL, messages=[tool_call])),
+            Err("ConnectionError: Model unavailable"),
+        ]
+        agent = Agent("Use the add tool.", model_client, [tool])
+
+        result = await agent.run("What is 2 + 2?")
+
+        self.assertEqual(result.result, Err("ConnectionError: Model unavailable"))
+        history = [
+            UserMessage(content="What is 2 + 2?"),
+            tool_call,
+            ToolResult(call_id="call_1", outcome=Ok("4")),
+        ]
+        self.assertEqual([event.message for event in result.context.events], history)
+        self.assertEqual(tool.calls, [{"a": 2, "b": 2}])
+        self.assertEqual(model_client.generate.await_count, 2)
+        next_request = model_client.generate.await_args_list[1].args[0]
+        self.assertEqual(next_request.messages, history)
+
     async def test_run_returns_model_answer_and_records_conversation(self) -> None:
         agent = Agent(
             instructions="Answer the question.",
@@ -70,7 +112,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
 
         result = await agent.run("What is 2 + 2?")
 
-        self.assertEqual(result.result, "4")
+        self.assertEqual(result.result, Ok("4"))
         self.assertEqual(
             [event.message for event in result.context.events],
             [UserMessage(content="What is 2 + 2?"), ModelMessage(content="4")],
@@ -88,7 +130,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         result = await agent.run("What is 2 + 2?")
 
         self.assertEqual(tool.calls, [{"a": 2, "b": 2}])
-        self.assertEqual(result.result, "4")
+        self.assertEqual(result.result, Ok("4"))
         expected_history = [
             UserMessage(content="What is 2 + 2?"),
             ToolCall(call_id="call_1", name="add", arguments={"a": 2, "b": 2}),
@@ -110,8 +152,8 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         )
         answer = ModelMessage(content="The add tool failed.")
         model_client.generate.side_effect = [
-            ModelResponse(stop_reason=StopReason.TOOL_CALL, messages=[tool_call]),
-            ModelResponse(stop_reason=StopReason.COMPLETED, messages=[answer]),
+            Ok(ModelResponse(stop_reason=StopReason.TOOL_CALL, messages=[tool_call])),
+            Ok(ModelResponse(stop_reason=StopReason.COMPLETED, messages=[answer])),
         ]
         agent = Agent(
             instructions="Use the add tool to answer the question.",
@@ -133,7 +175,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             ),
             answer,
         ]
-        self.assertEqual(result.result, answer.content)
+        self.assertEqual(result.result, Ok(answer.content))
         self.assertEqual(
             [event.message for event in result.context.events], expected_history
         )
@@ -151,8 +193,8 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         model_client = AsyncMock(spec=ModelClient)
         answer = ModelMessage(content="Two calls failed; the last returned 8.")
         model_client.generate.side_effect = [
-            ModelResponse(stop_reason=StopReason.TOOL_CALL, messages=tool_calls),
-            ModelResponse(stop_reason=StopReason.COMPLETED, messages=[answer]),
+            Ok(ModelResponse(stop_reason=StopReason.TOOL_CALL, messages=tool_calls)),
+            Ok(ModelResponse(stop_reason=StopReason.COMPLETED, messages=[answer])),
         ]
         agent = Agent(
             instructions="Use the tools and report the results.",
@@ -173,7 +215,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             answer,
         ]
         self.assertEqual(tool.calls, [{"a": 2}, {"a": 3, "b": 5}])
-        self.assertEqual(result.result, answer.content)
+        self.assertEqual(result.result, Ok(answer.content))
         self.assertEqual(
             [event.message for event in result.context.events], expected_history
         )
@@ -189,11 +231,11 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         ]
         model_client = AsyncMock(spec=ModelClient)
         model_client.generate.side_effect = [
-            ModelResponse(stop_reason=StopReason.TOOL_CALL, messages=tool_calls),
-            ModelResponse(
+            Ok(ModelResponse(stop_reason=StopReason.TOOL_CALL, messages=tool_calls)),
+            Ok(ModelResponse(
                 stop_reason=StopReason.COMPLETED,
                 messages=[ModelMessage(content="4 and 8")],
-            ),
+            )),
         ]
         agent = Agent(
             instructions="Use the add tool for both sums.",
@@ -204,7 +246,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         result = await agent.run("What are 2 + 2 and 3 + 5?")
 
         self.assertEqual(tool.calls, [{"a": 2, "b": 2}, {"a": 3, "b": 5}])
-        self.assertEqual(result.result, "4 and 8")
+        self.assertEqual(result.result, Ok("4 and 8"))
         expected_history = [
             UserMessage(content="What are 2 + 2 and 3 + 5?"),
             *tool_calls,
@@ -227,9 +269,9 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         answer = ModelMessage(content="4")
         model_client = AsyncMock(spec=ModelClient)
         model_client.generate.side_effect = [
-            ModelResponse(stop_reason=StopReason.TOOL_CALL, messages=[failed_call]),
-            ModelResponse(stop_reason=StopReason.TOOL_CALL, messages=[retry]),
-            ModelResponse(stop_reason=StopReason.COMPLETED, messages=[answer]),
+            Ok(ModelResponse(stop_reason=StopReason.TOOL_CALL, messages=[failed_call])),
+            Ok(ModelResponse(stop_reason=StopReason.TOOL_CALL, messages=[retry])),
+            Ok(ModelResponse(stop_reason=StopReason.COMPLETED, messages=[answer])),
         ]
         agent = Agent("Correct failed calls and retry.", model_client, [tool])
 
@@ -244,7 +286,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             answer,
         ]
         self.assertEqual(tool.calls, [{"a": 2}, {"a": 2, "b": 2}])
-        self.assertEqual(result.result, "4")
+        self.assertEqual(result.result, Ok("4"))
         self.assertEqual([event.message for event in result.context.events], history)
         self.assertEqual(model_client.generate.await_count, 3)
         requests = [call.args[0] for call in model_client.generate.await_args_list]
@@ -262,9 +304,9 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         answer = ModelMessage(content="7")
         model_client = AsyncMock(spec=ModelClient)
         model_client.generate.side_effect = [
-            ModelResponse(stop_reason=StopReason.TOOL_CALL, messages=[first_call]),
-            ModelResponse(stop_reason=StopReason.TOOL_CALL, messages=[second_call]),
-            ModelResponse(stop_reason=StopReason.COMPLETED, messages=[answer]),
+            Ok(ModelResponse(stop_reason=StopReason.TOOL_CALL, messages=[first_call])),
+            Ok(ModelResponse(stop_reason=StopReason.TOOL_CALL, messages=[second_call])),
+            Ok(ModelResponse(stop_reason=StopReason.COMPLETED, messages=[answer])),
         ]
         agent = Agent("Calculate the sum in steps.", model_client, [tool])
 
@@ -279,7 +321,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             answer,
         ]
         self.assertEqual(tool.calls, [{"a": 2, "b": 2}, {"a": 4, "b": 3}])
-        self.assertEqual(result.result, "7")
+        self.assertEqual(result.result, Ok("7"))
         self.assertEqual([event.message for event in result.context.events], history)
         self.assertEqual(model_client.generate.await_count, 3)
         requests = [call.args[0] for call in model_client.generate.await_args_list]
@@ -303,8 +345,8 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         answer = ModelMessage(content="15 and 8")
         model_client = AsyncMock(spec=ModelClient)
         model_client.generate.side_effect = [
-            ModelResponse(stop_reason=StopReason.TOOL_CALL, messages=tool_calls),
-            ModelResponse(stop_reason=StopReason.COMPLETED, messages=[answer]),
+            Ok(ModelResponse(stop_reason=StopReason.TOOL_CALL, messages=tool_calls)),
+            Ok(ModelResponse(stop_reason=StopReason.COMPLETED, messages=[answer])),
         ]
         agent = Agent("Use both arithmetic tools.", model_client, [add, multiply])
 
@@ -319,7 +361,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             ToolResult(call_id="sum", outcome=Ok("8")),
             answer,
         ]
-        self.assertEqual(result.result, answer.content)
+        self.assertEqual(result.result, Ok(answer.content))
         self.assertEqual([event.message for event in result.context.events], history)
         self.assertEqual(model_client.generate.await_count, 2)
         for call in model_client.generate.await_args_list:
@@ -335,16 +377,16 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         ]
         model_client = AsyncMock(spec=ModelClient)
         model_client.generate.side_effect = [
-            ModelResponse(stop_reason=StopReason.TOOL_CALL, messages=[tool_call])
+            Ok(ModelResponse(stop_reason=StopReason.TOOL_CALL, messages=[tool_call]))
             for tool_call in tool_calls
         ]
         agent = Agent("Retry failed calls.", model_client, [tool], max_iterations=3)
 
-        with self.assertRaisesRegex(
-            RuntimeError, "Max iterations reached without a final result"
-        ):
-            await agent.run("What is 2 + 2?")
+        result = await agent.run("What is 2 + 2?")
 
+        self.assertEqual(
+            result.result, Err("Max iterations reached without a final result.")
+        )
         self.assertEqual(model_client.generate.await_count, 3)
         self.assertEqual(tool.calls, [{"a": 2}] * 3)
         history = [UserMessage(content="What is 2 + 2?")]
@@ -354,6 +396,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
                 tool_calls[index],
                 ToolResult(call_id=f"call_{index}", outcome=Err("KeyError: 'b'")),
             ])
+        self.assertEqual([event.message for event in result.context.events], history)
 
     async def test_run_sends_empty_successful_tool_output_to_model(self) -> None:
         tool = AddTool()
@@ -370,7 +413,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             ToolResult(call_id="call_1", outcome=Ok("")),
             ModelMessage(content="4"),
         ]
-        self.assertEqual(result.result, "4")
+        self.assertEqual(result.result, Ok("4"))
         self.assertEqual([event.message for event in result.context.events], history)
         self.assertEqual(len(model_client.requests), 2)
         self.assertEqual(model_client.requests[1].messages, history[:-1])

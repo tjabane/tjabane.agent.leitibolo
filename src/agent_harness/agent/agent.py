@@ -5,11 +5,11 @@ from dataclasses import dataclass
 from agent_harness.agent.messages import UserMessage, ModelMessage, ToolCall, ToolResult
 from agent_harness.agent.context import Context
 from agent_harness.llm import ModelClient, ModelRequest, StopReason
-from agent_harness.library.result import Err, Ok
+from agent_harness.library.result import Err, Ok, Result
 
 @dataclass
 class AgentResult:
-    result: str
+    result: Result[str, str]
     context: Context
 
 class Agent:
@@ -29,19 +29,26 @@ class Agent:
                 messages=[event.message for event in context.events],
                 tools=[tool.definition for tool in self.tools]
             )
-            response: ModelResponse = await self.model_client.generate(request)
-            if response.stop_reason == StopReason.COMPLETED:
-                for message in response.messages:
-                    if isinstance(message, ModelMessage):
-                        context.add_event(message)
-                        return AgentResult(result=message.content, context=context)
-            if response.stop_reason == StopReason.TOOL_CALL:
-                tool_calls: list[ToolCall] = [message for message in response.messages if isinstance(message, ToolCall)]
-                context.add_events(messages=tool_calls)
-                tool_results: list[ToolResult] = await self._execute_tool_calls(tool_calls)
-                context.add_events(messages=tool_results)
+            model_result: Result[ModelResponse, str] = await self.model_client.generate(request)
+            if isinstance(model_result, Err):
+                return AgentResult(result=Err(error=model_result.error), context=context)
+            else:
+                response: ModelResponse = model_result.value
+                if response.stop_reason == StopReason.COMPLETED:
+                    for message in response.messages:
+                        if isinstance(message, ModelMessage):
+                            context.add_event(message)
+                            return AgentResult(result=Ok(value=message.content), context=context)
+                if response.stop_reason == StopReason.TOOL_CALL:
+                    tool_calls: list[ToolCall] = [message for message in response.messages if isinstance(message, ToolCall)]
+                    context.add_events(messages=tool_calls)
+                    tool_results: list[ToolResult] = await self._execute_tool_calls(tool_calls)
+                    context.add_events(messages=tool_results)
 
-        raise RuntimeError("Max iterations reached without a final result.")
+        return AgentResult(
+            result=Err(error="Max iterations reached without a final result."),
+            context=context,
+        )
 
     async def _execute_tool_calls(self, tool_calls: list[ToolCall]) -> list[ToolResult]:
         tools_by_name: dict[str, Tool] = {tool.definition.name: tool for tool in self.tools}
