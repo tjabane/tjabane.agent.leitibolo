@@ -120,12 +120,26 @@ use `HF_TOKEN`; `MODEL_PROVIDER` defaults to `auto` for Hugging Face inference.
 
 ## DeepEval grading
 
-DeepEval is installed with the project dependencies. The default `Answer Match`
-metric extracts the final answer and compares it to the reference ignoring case
-and all whitespace, including internal spaces, tabs, and newlines. It runs locally
-without a judge API key. This is a
-development metric, not the official GAIA scorer. Historical exact-match runs
-remain unchanged; their scores are not directly comparable to this new policy.
+DeepEval runs our local `Answer Match` metric, backed by the versioned policy in
+`evals/scoring.py`. It requires no judge API key. `gaia-compatible-v1` follows the
+[official GAIA scorer](https://huggingface.co/spaces/gaia-benchmark/leaderboard/blob/9f133d71362e77b3539f1514f31b9c101a545fec/scorer.py)
+at the pinned revision, selecting comparison rules from the reference type:
+
+- Numbers are compared as floats. Predictions may contain dollar/percent signs
+  and grouping commas. `17.0` matches `17`; `1 7` and `17000` do not match `17`.
+- Ordered lists accept comma/semicolon separators, compare numeric elements
+  numerically, and preserve punctuation in text elements.
+- Ordinary text ignores whitespace, ASCII punctuation, and letter case. The
+  paper title's hyphen is therefore insignificant.
+
+Empty answers and non-finite numbers are rejected. The latter deliberately avoids
+the upstream invalid-number-to-infinity sentinel edge case. No unit conversion,
+substring matching, or floating-point tolerance is added. References remain
+unchanged, including cases that warrant manual review.
+
+Every saved report records the scorer version, upstream revision, and extraction
+version under `metadata.grading`. Older reports remain historical measurements
+under their recorded policies; use separate regrades for comparisons.
 
 Add `--judge-model YOUR_JUDGE_MODEL` to also run DeepEval's `GEval` semantic
 correctness metric. Configure the credentials required by that DeepEval judge
@@ -151,6 +165,25 @@ option on Windows because DeepEval's terminal output contains Unicode characters
 Exit codes are 0 when every selected task
 passes, 1 for incorrect answers, errors, or unscored tasks, and 2 for invalid
 configuration. `python -m evals --help` lists the options.
+
+## Offline regrading
+
+Regrade existing responses without running agents or model judges:
+
+```powershell
+uv run python -X utf8 -m evals.regrade .runs/evals/RUN_ID
+```
+
+Multiple source paths are accepted. New reports and preserved traces are saved
+under `.runs/regrades/` (override with `--output-dir`). The source files are never
+overwritten. Regrades record the original file hash, run ID, summary, and grading
+policy, and retain each row's former judgment under `source_grading`.
+
+Only successful raw responses with public references are re-extracted and scored.
+Runtime failures remain failures even if their traces contain correct candidates.
+Missing raw responses become grading errors; missing references remain unscored.
+Previous semantic scores are preserved as historical data, not reused as fresh
+judgments. New regrade metrics are deterministic only.
 
 ## Reading GAIA tasks
 
@@ -225,15 +258,22 @@ the raw response and conversation context), correctness, duration, and any error
 `evaluate_task(task, agent)` runs a
 single task. Each agent run starts with a fresh context.
 
-The evaluator extracts the text after the last `FINAL ANSWER:` marker and removes
-Markdown bold markers. If no marker is present, it uses the entire response.
-The default DeepEval metric compares extracted answers after removing all
-whitespace and folding letter case; it does not implement the official GAIA
-scoring rules or convert units. The optional semantic judge uses the full response.
+The `final-answer-line-v2` parser uses the last standalone `FINAL ANSWER:` line,
+ignoring markers mentioned in prose, block quotes, or embedded code examples.
+An empty declaration stays empty instead of consuming the next line. Balanced
+Markdown emphasis/code wrappers and a whole response in a single plain-text code
+fence are supported. Without a standalone marker, the plain response is used.
+The GAIA-compatible comparison policy above scores the extracted field. The
+optional semantic judge separately reviews the full response.
 `correct` is
 `True` or `False` for scored answers and `None` for unscored tasks. Agent failures
 retain their error and context when available. Tasks without a public reference
-answer run but remain unscored. Attachment tasks return an unsupported error
+answer run but remain unscored. `error` identifies runtime failures;
+`grading_error` identifies failures of the deterministic grading backend, whose
+answers and traces remain available. Summaries partition results into `correct`,
+`wrong`, `errors` (runtime), `grading_errors`, and `unscored`. A semantic judge's
+error stays in its metric details and does not invalidate a deterministic score.
+Attachment tasks return an unsupported error
 without running the agent. An empty task selection raises `ValueError`.
 
 These modules can be imported from the repository root; they do not depend on the

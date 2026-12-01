@@ -14,6 +14,7 @@ from unittest.mock import AsyncMock, patch
 
 from evals.__main__ import run
 from evals.config import ModelSettings
+from evals.evaluator import EvalResult
 from evals.gaia import GaiaTask
 
 from agent_harness.agent.agent import Agent
@@ -49,6 +50,34 @@ def arguments(directory: str, concurrency: int) -> argparse.Namespace:
 
 class ParallelCliTests(unittest.IsolatedAsyncioTestCase):
     """Exercise actual checkpoint serialization and result grading."""
+
+    async def test_grading_failure_is_reported_separately_and_exits_nonzero(
+        self,
+    ) -> None:
+        task: GaiaTask = GaiaTask("test", "q", 1, "4", "", "", None)
+        result: EvalResult = EvalResult(
+            task, None, None, 0.1, answer="4", grading_error="grader failed"
+        )
+        directory: str
+        output: io.StringIO = io.StringIO()
+        with (
+            TemporaryDirectory() as directory,
+            patch("evals.__main__.load_tasks", return_value=[task]),
+            patch("evals.__main__.evaluate", return_value=[result]),
+            patch(
+                "evals.__main__.ModelSettings.from_env",
+                return_value=ModelSettings("test/model"),
+            ),
+            redirect_stdout(output),
+        ):
+            self.assertEqual(await run(arguments(directory, 1)), 1)
+            report_path: Path = next(Path(directory).glob("*/results.json"))
+            report: dict[str, Any] = json.loads(report_path.read_text(encoding="utf-8"))
+            self.assertEqual(report["summary"]["grading_errors"], 1)
+            self.assertEqual(report["summary"]["errors"], 0)
+            self.assertEqual(report["summary"]["wrong"], 0)
+        self.assertIn("GRADING ERROR: test", output.getvalue())
+        self.assertIn("runtime errors: 0; grading errors: 1", output.getvalue())
 
     async def test_checkpoint_before_grading_and_final_report_input_order(self) -> None:
         release: asyncio.Event = asyncio.Event()

@@ -16,7 +16,7 @@ from .agent_factory import create_agent
 from .evaluator import EvalResult, evaluate
 from .gaia import GaiaTask, load_tasks
 from .prompts import GAIA_PROMPT
-from .report import save_results
+from .report import save_results, summarize_results
 
 
 def positive_int(value: str) -> int:
@@ -117,6 +117,8 @@ async def run(args: argparse.Namespace) -> int:
         status = (
             "ERROR"
             if result.error is not None
+            else "GRADING ERROR"
+            if result.grading_error is not None
             else "UNSCORED"
             if result.correct is None
             else "PASS"
@@ -130,21 +132,31 @@ async def run(args: argparse.Namespace) -> int:
         print(f"Reference: {result.task.final_answer!r}")
         if result.error is not None:
             print(f"Error: {result.error}")
+        if result.grading_error is not None:
+            print(f"Grading error: {result.grading_error}")
         for metric in result.metrics:
             if metric["name"] != "Answer Match":
                 print(f"{metric['name']}: {metric['score']} — {metric['reason']}")
                 if metric.get("error"):
                     print(f"Grading error: {metric['error']}")
 
-    correct = sum(result.correct is True for result in results)
-    wrong = sum(result.correct is False for result in results)
-    errors = sum(result.error is not None for result in results)
-    unscored = len(results) - correct - wrong - errors
-    print(
-        f"\nCorrect: {correct}/{len(results)}; wrong: {wrong}; "
-        f"errors: {errors}; unscored: {unscored}"
+    counts: dict[str, int] = summarize_results(
+        [
+            {
+                "correct": result.correct,
+                "error": result.error,
+                "grading_error": result.grading_error,
+            }
+            for result in results
+        ]
     )
-    return 0 if correct == len(results) else 1
+    print(
+        f"\nCorrect: {counts['correct']}/{len(results)}; wrong: {counts['wrong']}; "
+        f"runtime errors: {counts['errors']}; "
+        f"grading errors: {counts['grading_errors']}; "
+        f"unscored: {counts['unscored']}"
+    )
+    return 0 if counts["correct"] == len(results) else 1
 
 
 def main() -> None:

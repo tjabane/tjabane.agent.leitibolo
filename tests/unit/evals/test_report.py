@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 from evals.evaluator import EvalResult
 from evals.gaia import GaiaTask
 from evals.report import save_results
+from evals.scoring import scoring_metadata
 
 from agent_harness.agent.agent import AgentResult
 from agent_harness.agent.context import Context
@@ -63,6 +64,7 @@ class ReportTests(unittest.TestCase):
                 "correct": 1,
                 "wrong": 0,
                 "errors": 2,
+                "grading_errors": 0,
                 "unscored": 0,
             },
         )
@@ -74,6 +76,7 @@ class ReportTests(unittest.TestCase):
             report["results"][2]["agent_result"], {"error": "Model failed"}
         )
         self.assertEqual(traces["run_id"], report["run_id"])
+        self.assertEqual(report["metadata"]["grading"], scoring_metadata())
         events = traces["traces"][0]["events"]
         self.assertEqual(
             [event["message"]["type"] for event in events],

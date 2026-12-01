@@ -1,5 +1,19 @@
 # Evaluation scoring diagnosis — 2026-12-01
 
+Status: the normalization and extraction defects below have been addressed by
+`gaia-compatible-v1` and `final-answer-line-v2` in `evals/scoring.py`. The original
+findings below describe the old policy. New reports record policy versions;
+`python -m evals.regrade PATH` creates separate offline regrades. Runtime and
+grading failures are now separate report categories. See
+[the grading guide](../evals/README.md#deepeval-grading) for current behavior.
+
+Reference interpretation still needs manual review: the Doctor Who answer
+matches the complete first heading while the reference contains only the
+location. In the later parallel run, the paper answer is a 2000 presentation on
+the author's publication list, while the reference is a 2001 refereed paper.
+Neither normalization nor a generic semantic judge should silently resolve
+these differences by changing the benchmark reference.
+
 The headline score mixes answer matching with runtime failures. The scorer also
 differs from GAIA's published scorer. These are separate problems; this audit
 does not rerun the models, change scoring rules, or rewrite historical reports.

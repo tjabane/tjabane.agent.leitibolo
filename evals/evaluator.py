@@ -32,6 +32,7 @@ class EvalResult:
     error: str | None = None
     answer: str | None = None
     metrics: list[dict[str, Any]] = field(default_factory=list)
+    grading_error: str | None = None
 
 
 AgentFactory: TypeAlias = Callable[[], AbstractAsyncContextManager[Agent]]
@@ -252,17 +253,39 @@ async def evaluate(
             ),
         )
 
-    graded: Any = await asyncio.to_thread(grade)
+    try:
+        graded: Any = await asyncio.to_thread(grade)
+    except Exception as error:
+        return [
+            replace(result, grading_error=f"{type(error).__name__}: {error}")
+            if index in cases
+            else result
+            for index, result in enumerate(results)
+        ]
     by_name: dict[str, Any] = {result.name: result for result in graded.test_results}
     index: int
     case: LLMTestCase
     for index, case in cases.items():
+        if case.name not in by_name:
+            results[index] = replace(
+                results[index],
+                grading_error="DeepEval returned no result for this case.",
+            )
+            continue
         data: list[Any] = by_name[case.name].metrics_data or []
-        baseline: Any = next(metric for metric in data if metric.name == "Answer Match")
+        baseline: Any = next(
+            (metric for metric in data if metric.name == "Answer Match"), None
+        )
+        if baseline is None:
+            results[index] = replace(
+                results[index],
+                grading_error="DeepEval returned no Answer Match metric.",
+            )
+            continue
         results[index] = replace(
             results[index],
             correct=baseline.success if baseline.error is None else None,
-            error=baseline.error,
+            grading_error=baseline.error,
             metrics=[metric.model_dump(mode="json") for metric in data],
         )
     return results

@@ -118,7 +118,7 @@ class EvaluatorTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(score_answer("right", "Right"))
         self.assertTrue(score_answer(" New\tYork\n", "new york"))
         self.assertTrue(score_answer("A \u2227 B", "a\u2227b"))
-        self.assertTrue(score_answer("1\u00a0000", "1000"))
+        self.assertFalse(score_answer("1\u00a0000", "1000"))
         self.assertFalse(score_answer("17000", "17"))
 
     async def test_exports_tool_calls_and_keeps_judge_scores_separate(self):

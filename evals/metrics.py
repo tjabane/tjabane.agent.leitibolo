@@ -1,46 +1,38 @@
 """DeepEval grading policies for GAIA responses."""
 
-import re
+from typing import Any
 
 from deepeval.metrics import BaseMetric, GEval
 from deepeval.test_case import LLMTestCase, SingleTurnParams
 
-
-def extract_final_answer(response: str) -> str:
-    """Take the last FINAL ANSWER line, falling back to the complete response."""
-    matches = re.findall(r"FINAL ANSWER:\s*([^\r\n]*)", response, flags=re.IGNORECASE)
-    answer = matches[-1] if matches else response
-    return answer.replace("**", "").strip()
-
-
-def score_answer(prediction: str, reference: str) -> bool:
-    """Compare answers ignoring all whitespace and letter case."""
-    return (
-        "".join(prediction.split()).casefold() == "".join(reference.split()).casefold()
-    )
+from .scoring import SCORER_VERSION
+from .scoring import extract_final_answer as extract_final_answer
+from .scoring import score_answer as score_answer
 
 
 class AnswerMatchMetric(BaseMetric):
     """Deterministic baseline; no judge model or additional API key required."""
 
     def __init__(self) -> None:
-        self.threshold = 1.0
-        self.async_mode = False
+        self.threshold: float = 1.0
+        self.async_mode: bool = False
 
-    def measure(self, test_case: LLMTestCase, *args, **kwargs) -> float:
+    def measure(self, test_case: LLMTestCase, *args: Any, **kwargs: Any) -> float:
         if test_case.expected_output is None:
             raise ValueError("Answer matching requires an expected output.")
-        answer = extract_final_answer(test_case.actual_output)
+        answer: str = extract_final_answer(test_case.actual_output)
         self.success = score_answer(answer, test_case.expected_output)
         self.score = float(self.success)
         self.reason = (
-            "Final answer matches the reference ignoring case and whitespace."
+            f"Final answer matches the reference under {SCORER_VERSION}."
             if self.success
-            else "Final answer differs from the reference after normalization."
+            else f"Final answer differs from the reference under {SCORER_VERSION}."
         )
         return self.score
 
-    async def a_measure(self, test_case: LLMTestCase, *args, **kwargs) -> float:
+    async def a_measure(
+        self, test_case: LLMTestCase, *args: Any, **kwargs: Any
+    ) -> float:
         return self.measure(test_case)
 
     def is_successful(self) -> bool:

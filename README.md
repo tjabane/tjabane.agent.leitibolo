@@ -227,10 +227,12 @@ verifier was removed after it accepted incorrect answers and blocked usable ones
 The [decision and experiment notes](tmp/answer-verification-workflow.md) retain
 the evidence and limitations. Offline evaluation still measures returned answers.
 
-Evaluations now use DeepEval with case-insensitive answer matching and optional
-G-Eval semantic grading (`--judge-model`). Scores and reasons are saved alongside
-the results and conversation traces. Historical baselines above used the earlier
-exact-match scorer.
+Evaluations use DeepEval with a versioned GAIA-compatible deterministic scorer
+and optional G-Eval semantic review (`--judge-model`). Reports record separate
+runtime and grading errors, policy versions, scores, reasons, and traces.
+`python -m evals.regrade PATH_TO_SAVED_RUN` creates a new offline regrade without
+overwriting historical outputs or making model requests. Historical baselines
+above used earlier scoring policies.
 
 See [the evaluation guide](evals/README.md) for setup and options. To run Gemma
 on the first ten Level 1 questions without attachments:
