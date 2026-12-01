@@ -77,6 +77,23 @@ Unit tests mirror the modules they exercise: `src/agent_harness/` maps to
 `tests/unit/agent_harness/`, and `evals/` maps to `tests/unit/evals/`.
 Use `-t .` for discovery so test packages are imported under `tests.unit`.
 
+## OpenAI models
+
+`OpenAIModelClient` implements the same async `ModelClient` interface using the
+OpenAI Chat Completions API. Export `OPENAI_API_KEY`, then import the client from
+`agent_harness.llm` and construct `OpenAIModelClient(model="gpt-5")`. Use it as an
+async context manager to close HTTP connections after the run.
+
+The client supports conversation history, function calls, refusals, completion
+limits, and strict JSON schemas through `ModelRequest.response_schema`. SDK
+retries handle transient errors; cancellation propagates. Its `max_tokens`
+setting maps to `max_completion_tokens`, which includes reasoning tokens.
+
+For evaluation agents, set `MODEL_PROVIDER=openai` and `MODEL_NAME=gpt-5-mini`
+(or another OpenAI model ID). Use `--max-tokens 8192` to allow room for reasoning
+and final output. Hugging Face agents continue to use their existing provider
+configuration and `HF_TOKEN`.
+
 ## Web search tool
 
 `WebSearchTool` implements `web_search` using the Tavily Search API. Export
@@ -172,7 +189,9 @@ uv run --env-file .env python -X utf8 -m evals --model google/gemma-4-31B-it --l
 ## Layout
 
 - `src/agent_harness/agent/`: agent, context, events, and message types.
-- `src/agent_harness/llm/`: LLM client and request/response types.
+- `src/agent_harness/llm/clients/`: model interface and provider implementations
+  (`model_client.py`, `hugging_face_client.py`, and `openai_client.py`).
+- `src/agent_harness/llm/types.py`: shared model request/response types.
 - `src/agent_harness/agent/tool.py`: tool definitions and execution contract.
 - `src/agent_harness/tools/web_search.py`: Tavily web search tool implementation.
 - `src/agent_harness/tools/math.py`: arithmetic calculator tool implementation.
@@ -187,14 +206,18 @@ The agent accepts an optional `policy=AgentPolicy()` in its constructor. Its
 `amend_instructions` method is called once during construction; the default policy
 appends the total model-turn budget, including the final answer, and asks the
 model to verify evidence, source requirements, calculations, units, rounding,
-and answer scope against the question before submitting. This is prompt guidance;
-there is no separate verifier stage in the loop. The amended instructions are
+and answer scope against the question before submitting. The amended instructions are
 sent each turn, without a countdown. On the final allowed model turn, the policy
 appends a reminder to return the best supported answer from available evidence
 and state any evidence limitations. Tools remain available
 through the final allowed iteration; reaching the limit without an answer returns
 an error. Historical baselines above included additional per-turn instructions
 and a forced final-answer turn, since removed.
+
+The agent returns completed responses directly. The experimental separate LLM
+verifier was removed after it accepted incorrect answers and blocked usable ones.
+The [decision and experiment notes](tmp/answer-verification-workflow.md) retain
+the evidence and limitations. Offline evaluation still measures returned answers.
 
 Evaluations now use DeepEval with case-insensitive answer matching and optional
 G-Eval semantic grading (`--judge-model`). Scores and reasons are saved alongside

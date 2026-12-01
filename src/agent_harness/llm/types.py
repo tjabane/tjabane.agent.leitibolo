@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Literal
+from typing import Any, Literal
 
 from agent_harness.agent.messages import Message, ModelMessage, ToolCall
 from agent_harness.agent.tool import ToolDefinition
@@ -14,6 +14,7 @@ class ModelRequest:
     messages: list[Message] = field(default_factory=list)
     tools: list[ToolDefinition] = field(default_factory=list)
     tool_choice: Literal["auto", "none"] = "auto"
+    response_schema: dict[str, Any] | None = None
 
 
 class StopReason(StrEnum):

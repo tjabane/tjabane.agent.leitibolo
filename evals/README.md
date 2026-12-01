@@ -92,6 +92,25 @@ For programmatic use, call `evals.report.save_results(results, output_dir,
 metadata={"model": "your/model"})`; it returns the new run directory. Supply only
 nonsecret settings in metadata. `.runs/` is ignored by Git.
 
+## Agent completion
+
+Agents return completed model responses directly for answer extraction and
+offline grading. The experimental separate LLM verifier was removed because it
+accepted incorrect answers, rejected usable answers, and added model requests
+and runtime errors without a demonstrated accuracy benefit in the selected runs.
+See the [decision and experiment notes](../tmp/answer-verification-workflow.md).
+Historical results and verification traces remain saved in their run directories.
+
+To use an OpenAI answering agent, set `MODEL_PROVIDER=openai` and
+`OPENAI_API_KEY`, then run:
+
+```powershell
+uv run --env-file .env python -X utf8 -m evals --model gpt-5-mini --max-tokens 8192 --top-n 1 --exclude-attachments
+```
+
+The model's completion budget includes reasoning tokens. Hugging Face providers
+use `HF_TOKEN`; `MODEL_PROVIDER` defaults to `auto` for Hugging Face inference.
+
 ## DeepEval grading
 
 DeepEval is installed with the project dependencies. The default `Answer Match`

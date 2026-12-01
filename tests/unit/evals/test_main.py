@@ -85,6 +85,8 @@ class EvalsCliTests(unittest.TestCase):
                     level=1, top_n=1, include_attachments=False
                 )
                 self.assertEqual(factory.call_args.kwargs["model"], "test/model")
+                factory.assert_called_once()
+                client.generate.assert_awaited_once()
                 client.__aexit__.assert_awaited_once()
 
     def test_zero_top_n_fails_before_loading_tasks(self):

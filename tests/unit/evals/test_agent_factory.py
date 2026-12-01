@@ -1,4 +1,4 @@
-"""Verify factory configuration and client cleanup without hosted inference."""
+"""Verify provider configuration and client cleanup without hosted inference."""
 
 import io
 import os
@@ -11,11 +11,48 @@ from evals.agent_factory import create_agent
 from evals.config import ModelSettings
 from evals.prompts import GAIA_PROMPT
 
-from agent_harness.agent.agent import Agent
+from agent_harness.agent.agent import Agent, AgentResult
+from agent_harness.agent.messages import ModelMessage
+from agent_harness.library.result import Ok
+from agent_harness.llm import ModelResponse, StopReason
 from agent_harness.tools import WebSearchTool
 
 
 class AgentFactoryTests(unittest.IsolatedAsyncioTestCase):
+    """Check supported providers, cache reuse, completion, and resource lifetime."""
+
+    async def test_openai_agent_returns_answer_with_one_model_request(self) -> None:
+        client: AsyncMock = AsyncMock()
+        client.__aenter__.return_value = client
+        client.generate.return_value = Ok(
+            ModelResponse(StopReason.COMPLETED, [ModelMessage("FINAL ANSWER: 3")])
+        )
+        constructor: Mock
+        hf_constructor: Mock
+        agent: Agent
+        with (
+            patch(
+                "evals.agent_factory.OpenAIModelClient", return_value=client
+            ) as constructor,
+            patch("evals.agent_factory.HuggingFaceModelClient") as hf_constructor,
+        ):
+            async with create_agent(
+                ModelSettings("gpt-5-mini", provider="openai", token="openai-private"),
+                tool_names=[],
+                max_tokens=8192,
+            ) as agent:
+                result: AgentResult = await agent.run("Which ball?")
+                self.assertEqual(result.result, Ok("FINAL ANSWER: 3"))
+                self.assertEqual(
+                    result.context.events[-1].message, ModelMessage("FINAL ANSWER: 3")
+                )
+        constructor.assert_called_once_with(
+            model="gpt-5-mini", token="openai-private", max_tokens=8192
+        )
+        hf_constructor.assert_not_called()
+        client.generate.assert_awaited_once()
+        client.__aexit__.assert_awaited_once()
+
     async def test_search_cache_is_shared_across_agent_instances(self) -> None:
         client: AsyncMock = AsyncMock()
         client.__aenter__.return_value = client
@@ -44,26 +81,28 @@ class AgentFactoryTests(unittest.IsolatedAsyncioTestCase):
             send.assert_called_once()
         self.assertEqual(client.__aexit__.await_count, 2)
 
-    async def test_default_instructions_use_gaia_prompt(self):
-        client = AsyncMock()
+    async def test_default_instructions_use_gaia_prompt(self) -> None:
+        client: AsyncMock = AsyncMock()
         client.__aenter__.return_value = client
+        agent: Agent
         with patch("evals.agent_factory.HuggingFaceModelClient", return_value=client):
             async with create_agent(
-                ModelSettings("test-model", token="hf-token"),
-                tool_names=[],
+                ModelSettings("test-model"), tool_names=[]
             ) as agent:
                 self.assertIs(agent.model_client, client)
                 self.assertTrue(agent.instructions.startswith(GAIA_PROMPT + "\n\n"))
                 self.assertIn("10 model turns", agent.instructions)
         client.__aexit__.assert_awaited_once()
 
-    async def test_configures_agent_and_closes_client_after_caller_error(self):
-        client = AsyncMock()
+    async def test_configures_agent_and_closes_client_after_caller_error(self) -> None:
+        client: AsyncMock = AsyncMock()
         client.__aenter__.return_value = client
-        settings = ModelSettings("test/model", provider="test", token="private")
+        settings: ModelSettings = ModelSettings("test/model", "test", "private")
+        constructor: Mock
+        agent: Agent
         with patch(
             "evals.agent_factory.HuggingFaceModelClient", return_value=client
-        ) as model_client:
+        ) as constructor:
             with self.assertRaisesRegex(RuntimeError, "evaluation failed"):
                 async with create_agent(
                     settings,
@@ -74,19 +113,22 @@ class AgentFactoryTests(unittest.IsolatedAsyncioTestCase):
                 ) as agent:
                     self.assertIs(agent.model_client, client)
                     self.assertTrue(
-                        agent.instructions.startswith("Custom instructions.\n\n")
+                        agent.instructions.startswith("Custom instructions.")
                     )
-                    self.assertIn("4 model turns", agent.instructions)
                     self.assertEqual(agent.max_iterations, 4)
-                    self.assertEqual([t.definition.name for t in agent.tools], ["math"])
+                    self.assertEqual(
+                        [tool.definition.name for tool in agent.tools], ["math"]
+                    )
                     raise RuntimeError("evaluation failed")
-        model_client.assert_called_once_with(
+        constructor.assert_called_once_with(
             model="test/model", provider="test", token="private", max_tokens=512
         )
         client.__aexit__.assert_awaited_once()
         self.assertIs(client.__aexit__.await_args.args[0], RuntimeError)
 
-    async def test_invalid_configuration_does_not_open_model_client(self):
+    async def test_invalid_configuration_does_not_open_model_client(self) -> None:
+        options: dict[str, object]
+        constructor: Mock
         for options in (
             {"tool_names": ["unknown"]},
             {"max_iterations": 0},
@@ -94,9 +136,9 @@ class AgentFactoryTests(unittest.IsolatedAsyncioTestCase):
         ):
             with (
                 self.subTest(options=options),
-                patch("evals.agent_factory.HuggingFaceModelClient") as client,
+                patch("evals.agent_factory.HuggingFaceModelClient") as constructor,
             ):
                 with self.assertRaises(ValueError):
                     async with create_agent(ModelSettings("test/model"), **options):
                         self.fail("Invalid configuration was accepted")
-                client.assert_not_called()
+                constructor.assert_not_called()

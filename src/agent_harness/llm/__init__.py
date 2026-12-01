@@ -1,7 +1,6 @@
 """Model interfaces and normalized types."""
 
-from .client import ModelClient
-from .hugging_face import HuggingFaceModelClient
+from .clients import HuggingFaceModelClient, ModelClient, OpenAIModelClient
 from .types import ModelRequest, ModelResponse, StopReason, ToolDefinition
 
 __all__ = [
@@ -9,6 +8,7 @@ __all__ = [
     "ModelClient",
     "ModelRequest",
     "ModelResponse",
+    "OpenAIModelClient",
     "StopReason",
     "ToolDefinition",
 ]

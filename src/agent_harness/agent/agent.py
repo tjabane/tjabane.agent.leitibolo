@@ -66,6 +66,7 @@ class Agent:
 
             response: ModelResponse = model_result.value
             if response.stop_reason in (StopReason.COMPLETED, StopReason.STOP_SEQUENCE):
+                message: ModelMessage | ToolCall
                 for message in response.messages:
                     if isinstance(message, ModelMessage):
                         context.add_event(message)

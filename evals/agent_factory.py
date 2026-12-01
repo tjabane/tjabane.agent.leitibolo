@@ -5,13 +5,39 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from agent_harness.agent.agent import Agent
+from agent_harness.agent.policy import AgentPolicy
 from agent_harness.agent.tool import Tool
-from agent_harness.llm import HuggingFaceModelClient
+from agent_harness.llm import HuggingFaceModelClient, OpenAIModelClient
 from agent_harness.tools import MathTool, WebSearchTool
 from agent_harness.tools.web_search_cache import WebSearchCache
 from evals.config import ModelSettings
 
 from .prompts import GAIA_PROMPT
+
+
+def _create_model_client(
+    settings: ModelSettings,
+    max_tokens: int,
+) -> HuggingFaceModelClient | OpenAIModelClient:
+    """Select an OpenAI or Hugging Face client from the provider setting.
+
+    Args:
+        settings: Model ID, provider, and corresponding credential.
+        max_tokens: Completion token limit.
+
+    Returns:
+        A client whose lifetime is managed by the evaluation factory.
+    """
+    if settings.provider == "openai":
+        return OpenAIModelClient(
+            model=settings.model, token=settings.token, max_tokens=max_tokens
+        )
+    return HuggingFaceModelClient(
+        model=settings.model,
+        provider=settings.provider,
+        token=settings.token,
+        max_tokens=max_tokens,
+    )
 
 
 @asynccontextmanager
@@ -63,16 +89,13 @@ async def create_agent(
         else:
             tools.append(tool_types[name]())
 
-    client: HuggingFaceModelClient
-    async with HuggingFaceModelClient(
-        model=settings.model,
-        provider=settings.provider,
-        token=settings.token,
-        max_tokens=max_tokens,
-    ) as client:
+    client: HuggingFaceModelClient | OpenAIModelClient
+    async with _create_model_client(settings, max_tokens) as client:
+        policy: AgentPolicy = AgentPolicy()
         yield Agent(
             instructions=instructions,
             model_client=client,
             tools=tools,
             max_iterations=max_iterations,
+            policy=policy,
         )
