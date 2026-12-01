@@ -1,0 +1,181 @@
+# Evaluation design
+
+Proposed structure: dataset → agent execution → scoring → report.
+The evaluation runner coordinates these pieces.
+
+## Running from the command line
+
+From the repository root, set `MODEL_NAME` to a hosted Hugging Face chat model
+with tool support, and configure `HF_TOKEN` and `TAVILY_API_KEY` in your shell.
+An existing Hugging Face login can also supply the token.
+
+```powershell
+uv run python -m evals --level 1 --top-n 5
+```
+
+To load settings from your existing `.env` file:
+
+```powershell
+uv run --env-file .env python -m evals --level 1 --top-n 5
+```
+
+The defaults are level 1, five validation tasks, ten model turns, 2048 output
+tokens per request, and the `math` and `web_search` tools. Use `--model` to override
+`MODEL_NAME`, `--max-iterations` and `--max-tokens` to change limits, or
+`--tools math` to run with only the calculator. `--tools` with no names disables
+tools. Web search requires `TAVILY_API_KEY`.
+
+For the first ten Level 1 questions without attached files, use:
+
+```powershell
+uv run --env-file .env python -m evals --model google/gemma-4-31B-it --level 1 --top-n 10 --exclude-attachments
+```
+
+The attachment filter runs before the question limit, preserving dataset order.
+Links to external resources (such as YouTube) are not considered attachments.
+
+Agent construction lives in `evals.agent_factory`. The factory creates
+the model client and tools, supplies the instructions and limits, and closes the
+client when evaluation finishes:
+
+```python
+from evals.agent_factory import create_agent
+from evals.config import ModelSettings
+from evals.evaluator import evaluate
+from evals.gaia import load_tasks
+
+
+async def run_evaluation():
+    tasks = load_tasks(level=1, top_n=5)
+    async with create_agent(ModelSettings.from_env()) as agent:
+        return await evaluate(tasks, agent)
+```
+
+The factory also accepts custom `instructions`, `tool_names`, `max_iterations`,
+and `max_tokens`.
+
+The default instructions are GAIA's recommended system prompt, stored in
+`evals/prompts.py`. It requests the `FINAL ANSWER:` template and specifies number,
+text, and list formatting. The agent may include reasoning before the final line.
+
+The command prints each task's answer, reference, outcome, and duration, followed
+by totals. Each completed run also saves `results.json` and `traces.json` in a
+unique directory under `.runs/evals/`; the CLI prints that path. Change the parent
+directory with `--output-dir PATH`. Runs with incorrect answers or recorded
+errors are saved too. Results include task data, scores, durations, raw final
+responses, errors, and run settings. Traces contain ordered conversation events,
+including tool arguments and outcomes, event IDs, run IDs, and timestamps.
+Unavailable contexts are stored as null. Unrecorded model-internal reasoning is
+not included. Interrupted runs are not saved automatically.
+
+For programmatic use, call `evals.report.save_results(results, output_dir,
+metadata={"model": "your/model"})`; it returns the new run directory. Supply only
+nonsecret settings in metadata. `.runs/` is ignored by Git.
+
+Exit codes are 0 when every selected task
+passes, 1 for incorrect answers, errors, or unscored tasks, and 2 for invalid
+configuration. `python -m evals --help` lists the options.
+
+## Reading GAIA tasks
+
+Run from the repository root:
+
+```python
+from evals.gaia import load_tasks
+
+tasks = load_tasks(level=1, top_n=5)
+task = tasks[0]
+print(task.task_id, task.level, task.question)
+```
+
+`GaiaTask` represents a complete dataset row with Python field names. It retains
+the reference answer, attachment name and path, and annotator metadata.
+`load_tasks()` accepts levels 1, 2, or 3 and defaults to the validation split;
+`split="test"` loads test tasks, whose reference answers may be unavailable.
+`top_n=5` returns the first five questions in dataset order (or fewer if the
+split is smaller). Omit `top_n` to load all questions; `top_n=0` returns an empty list.
+Use `load_tasks(level=1, top_n=10, include_attachments=False)` to select the first
+ten questions without attachments. By default, attachment tasks are included.
+Dataset access requires an authorized Hugging Face account. Downloads are cached.
+
+```mermaid
+flowchart LR
+    D[Dataset row] --> C[Evaluation case]
+    C -->|Question and attachments| A[Agent]
+    A --> R[Answer and execution trace]
+    C -->|Reference answer| S[Scorer]
+    R --> S
+    S --> E[Evaluation result]
+    E --> P[Aggregate report]
+```
+
+The runner owns the complete case. The agent receives only the question and
+attachments; the reference answer and annotator's solution stay with the
+evaluator.
+
+## Components
+
+| Component | Responsibility | Example contents |
+| --- | --- | --- |
+| `GaiaTask` | Represent the original dataset row | Question, level, reference answer, files, annotator metadata |
+| `EvalCase` | Represent a task independently of GAIA | ID, input, attachments, expected answer, metadata |
+| `AgentResult` | Record what the agent did | Answer, error, conversation, tool calls, usage |
+| `Score` | Record a grading decision | Metric, value, explanation |
+| `EvalResult` | Associate execution and scores with a case | Case ID, agent result, scores, duration |
+| `Experiment` | Describe one run across a dataset | Agent configuration, dataset version, results, totals |
+
+Begin with `GaiaTask` directly. Introduce `EvalCase` when another dataset needs
+the same evaluation pipeline.
+
+## Evaluating tasks
+
+Pass the loaded tasks and a configured `Agent` to `evaluate()`:
+
+```python
+from evals.evaluator import evaluate
+from evals.gaia import load_tasks
+
+
+async def evaluate_agent(agent):
+    tasks = load_tasks(level=1, top_n=5)
+    results = await evaluate(tasks, agent)
+    for result in results:
+        print(result.task.task_id, result.correct, result.error)
+    return results
+```
+
+Each `EvalResult` holds the original task, extracted answer, agent result (including
+the raw response and conversation context), correctness, duration, and any error.
+`evaluate_task(task, agent)` runs a
+single task. Each agent run starts with a fresh context.
+
+The evaluator extracts the text after the last `FINAL ANSWER:` marker and removes
+Markdown bold markers. If no marker is present, it uses the entire response.
+The current scorer compares extracted answers exactly after trimming surrounding
+whitespace; it does not implement the official GAIA scoring rules or convert units.
+`correct` is
+`True` or `False` for scored answers and `None` for unscored tasks. Agent failures
+retain their error and context when available. Tasks without a public reference
+answer run but remain unscored. Attachment tasks return an unsupported error
+without running the agent. An empty task selection raises `ValueError`.
+
+These modules can be imported from the repository root; they do not depend on the
+old development eval CLI.
+
+## Evaluating a dataset
+
+The runner currently executes tasks sequentially, using the agent's configured
+iteration limit, and returns results in memory. The CLI persists them with
+`save_results`, including aggregate counts. Failures do not stop later tasks;
+cancellation propagates to the caller.
+
+Keep `GaiaTask` as data, `Agent` as execution, and scoring as a separate function.
+This allows different agents to run against the same questions and grading to
+change independently of agent execution.
+
+## References
+
+- [Inspect tutorial](https://inspect.aisi.org.uk/tutorial.html): evaluations combine
+  a dataset, solver, and scorer.
+- [LangSmith evaluation concepts](https://github.com/langchain-ai/docs/blob/main/src/langsmith/evaluation-concepts.mdx):
+  experiments capture example outputs, scores, and execution traces.

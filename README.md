@@ -1,7 +1,8 @@
 # Agent harness
 
 A Python project scaffold for a reusable agent harness and GAIA evaluations.
-The agent runtime, tools, dataset adapter, and evaluation pipeline are placeholders.
+The agent runtime supports tool calls and hosted Hugging Face chat models.
+GAIA evaluations load dataset tasks, run the agent, and score extracted answers.
 
 ## Setup
 
@@ -11,21 +12,176 @@ Requires Python 3.11 or newer.
 python -m venv .venv
 .venv\Scripts\Activate.ps1
 python -m pip install -e .
-python -m agent_harness --help
+python -m evals --help
 ```
 
-The installed CLI is also available as `agent-harness`.
+Run evaluation commands from the repository root.
+
+## Hugging Face models
+
+The client uses Hugging Face Inference Providers through `AsyncInferenceClient`.
+Choose a hosted chat model; when using tools, its provider must support tool calls.
+Create a Hugging Face token with Inference Providers permission, then export it and
+the model ID in PowerShell:
+
+```powershell
+$env:HF_TOKEN = "your-hugging-face-token"
+$env:MODEL_NAME = "your-org/your-hosted-chat-model"
+```
+
+`.env.example` lists these settings; `.env` files are not loaded automatically.
+Use the client with the existing agent:
+
+```python
+import asyncio
+import os
+
+from agent_harness.agent.agent import Agent
+from agent_harness.library.result import Err
+from agent_harness.llm import HuggingFaceModelClient
+
+
+async def main() -> None:
+    async with HuggingFaceModelClient(
+        model=os.environ["MODEL_NAME"],
+        token=os.environ["HF_TOKEN"],
+        provider=os.environ.get("MODEL_PROVIDER", "auto"),
+    ) as client:
+        agent = Agent("Answer the user's question.", client, tools=[])
+        result = await agent.run("What is 2 + 2?")
+        if isinstance(result.result, Err):
+            print(f"Error: {result.result.error}")
+        else:
+            print(result.result.value)
+
+
+asyncio.run(main())
+```
+
+`generate()` returns `Ok(ModelResponse)` or `Err(str)`. It retries timeouts,
+connection errors, and HTTP 408/429/500/502/503/504 failures up to twice by default,
+with exponential backoff and jitter. Authentication errors, invalid requests, and
+malformed responses fail immediately. Server retry delays above the configured
+30-second wait limit return an error instead of retrying early. Configure
+`max_retries`, `retry_delay`, `max_retry_delay`, `timeout`, and `max_tokens` on the
+client. Cancellation propagates to the caller.
+
+Run the offline tests and lint checks with:
+
+```powershell
+uv run python -m unittest discover -s tests/unit -t . -v
+uv run ruff check .
+```
+
+Unit tests mirror the modules they exercise: `src/agent_harness/` maps to
+`tests/unit/agent_harness/`, and `evals/` maps to `tests/unit/evals/`.
+Use `-t .` for discovery so test packages are imported under `tests.unit`.
+
+## Web search tool
+
+`WebSearchTool` implements `web_search` using the Tavily Search API. Export
+`TAVILY_API_KEY` in your shell, or pass `api_key` to its constructor:
+
+```python
+from agent_harness.tools import WebSearchTool
+
+agent = Agent("Search the web when needed.", client, tools=[WebSearchTool()])
+```
+
+The tool returns JSON containing source titles, URLs, and relevant snippets.
+Search failures are raised for the agent to wrap in `Err` tool results. The
+GAIA eval factory enables both web search and the math calculator by default.
+
+The `MathTool` calculator can also be supplied through `tools=[MathTool()]` after
+importing it from `agent_harness.tools`. It supports arithmetic, parentheses,
+`abs`, `sqrt`, `round`, `pi`, and `e`. Expressions are parsed as arithmetic rather
+than executed as Python code, and expression size and numeric range are bounded.
+Results use normal Python integer/float arithmetic; `round` uses ties-to-even.
+
+## Gemma performance checkpoints
+
+Record new checkpoints here as the harness changes, keeping earlier results for
+comparison. These are development observations on selected GAIA validation tasks,
+not scores for the full benchmark.
+
+### 2026-11-30: initial baseline
+
+Model: `google/gemma-4-31B-it`, hosted through Hugging Face Inference Providers
+(not local inference). Provider selection was not recorded with the results.
+
+| Run | Task selection | Prompt and scoring | Passed | Wrong | Agent errors |
+| --- | --- | --- | --- | --- | --- |
+| Initial smoke run | First 5 Level 1 validation tasks | Generic prompt; whitespace-trimmed exact match | 0/5 | 5 | 0 |
+| GAIA prompt run | Same first 5 tasks | GAIA prompt; final-answer extraction; whitespace-trimmed exact match | 4/5 | 1 | 0 |
+| Attachment-free baseline | First 10 Level 1 validation tasks without attachments | Same GAIA prompt and scoring | **5/10 (50%)** | 5 | 0 |
+
+Settings for the attachment-free baseline:
+
+- Dataset: `gaia-benchmark/GAIA`, configuration `2023_level1`, split `validation`.
+- Selection: exclude rows with either `file_name` or `file_path`, then take the
+  first 10 in dataset order. These were positions 1–7, 9, 11, and 12 in the
+  unfiltered split. The dataset revision was not pinned.
+- Instructions: [GAIA system prompt](evals/prompts.py), with the agent's existing
+  remaining-turn and final-turn instructions appended when tools are enabled.
+- Tools: `web_search` (Tavily) and `math`, executed sequentially.
+- Limits: 10 model turns per question; 2048 generated tokens per model response.
+- Scoring: extract the last `FINAL ANSWER:` line, remove Markdown bold markers,
+  trim surrounding whitespace, then compare exactly. No case normalization or
+  unit conversion. This is not the official GAIA scorer.
+
+Results for the ten selected tasks:
+
+| # | Task ID | Topic | Outcome | Recorded observation |
+| --- | --- | --- | --- | --- |
+| 1 | `e1fc63a2-da7a-432f-be78-7c4a95598703` | Moon marathon | Fail | Returned `17000`; reference is `17` in thousands of hours. |
+| 2 | `8e867cd7-cff9-4e6c-867a-ff5ddc2550be` | Mercedes Sosa albums | Pass | Extracted answer matched. |
+| 3 | `ec09fa32-d03f-4bf8-84b0-1f16922c3ae4` | Ping-pong puzzle | Fail | Returned `100`; reference is `3`. |
+| 4 | `5d0080cb-90d7-4712-bc33-848150e917d3` | Fish-bag volume | Pass | Extracted answer matched. |
+| 5 | `a1e91b78-d3d8-4675-bb8d-62741b4b68a6` | Bird video | Pass | Extracted answer matched. |
+| 6 | `46719c30-f4c3-4cad-be07-d5cb21eee6bb` | Research-paper title | Fail | Returned a different paper title. |
+| 7 | `4b6bb5f7-f634-410e-815d-e673ab7f8632` | Doctor Who location | Fail | Returned `INT. THE CASTLE - DAY`; reference is `THE CASTLE`. |
+| 8 | `2d83110e-a098-4ebb-9987-066c06fa42d0` | Reversed instruction | Fail | Returned `right`; reference is `Right` (case-only mismatch). |
+| 9 | `27d5d136-8563-469e-92bf-fd103c28b57c` | Logic equivalence | Pass | Pass status printed; answer was not captured before the reporting error. |
+| 10 | `dc28cf18-6431-458b-83ef-64b3ce566c10` | Potato calculation | Pass on rerun | Only this task was rerun to recover its unreported outcome. |
+
+The ten-task batch finished evaluation, but a Windows console encoding error
+interrupted printing during task 9. The reported **5/10 combines the first nine
+logged outcomes with a separate rerun of task 10**; it is not a completely
+preserved single-run report. No agent execution or output-limit errors were
+reported among these recorded outcomes. Full traces, token usage, and cost were
+not saved for these runs.
+
+These are individual observations, not repeated-run averages. The Moon task
+returned `17` in the five-task GAIA-prompt run and `17000` in the ten-task run.
+Future comparisons should keep task IDs, model, prompt, scoring, and limits fixed,
+record the code and dataset revisions, and distinguish scorer changes from agent
+improvements. Add each new checkpoint with its changes, results, and any available
+timing, token usage, and saved trace locations.
+
+Reproduce the ten-task selection with the same limits (UTF-8 avoids the observed
+Windows reporting failure):
+
+```powershell
+uv run --env-file .env python -X utf8 -m evals --model google/gemma-4-31B-it --level 1 --top-n 10 --exclude-attachments --max-iterations 10 --max-tokens 2048
+```
 
 ## Layout
 
-- `src/agent_harness/agent/`: agent loop, execution state, and stopping policy.
-- `src/agent_harness/models/`: model client and normalized message types.
-- `src/agent_harness/tools/`: tool definitions, registry, and controlled execution.
+- `src/agent_harness/agent/`: agent, context, events, and message types.
+- `src/agent_harness/llm/`: LLM client and request/response types.
+- `src/agent_harness/agent/tool.py`: tool definitions and execution contract.
+- `src/agent_harness/tools/web_search.py`: Tavily web search tool implementation.
+- `src/agent_harness/tools/math.py`: arithmetic calculator tool implementation.
 - `src/agent_harness/sessions/`: persistence and lifecycle events.
-- `src/agent_harness/prompts/`: packaged agent instructions.
-- `evals/gaia/`: dataset loading, evaluation execution, scoring, and reporting.
+- `evals/`: GAIA dataset loading, agent factory, evaluation execution, and scoring.
+- `evals/config.py`: evaluation model settings read from the environment.
 - `tests/`: unit and integration tests.
 - `data/gaia/`: local dataset and attachments; ignored by Git.
 - `.runs/gaia/`: local predictions, traces, scores, and reports; ignored by Git.
 
-See [the GAIA evaluation guide](evals/gaia/README.md) for implementation boundaries.
+See [the evaluation guide](evals/README.md) for setup and options. To run Gemma
+on the first ten Level 1 questions without attachments:
+
+```powershell
+uv run --env-file .env python -m evals --model google/gemma-4-31B-it --top-n 10 --exclude-attachments
+```

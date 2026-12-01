@@ -8,13 +8,28 @@ version = "0.1.0"
 description = "An agent harness with GAIA evaluation scaffolding"
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = []
+dependencies = [
+    "datasets>=4.0.0",
+    "huggingface-hub>=2.5.0",
+]
 
-[project.scripts]
-agent-harness = "agent_harness.cli:main"
+[dependency-groups]
+dev = ["ruff>=0.14.0"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
-[tool.setuptools.package-data]
-agent_harness = ["prompts/*.md"]
+[tool.ruff]
+line-length = 88
+target-version = "py311"
+src = ["src", "evals"]
+include = ["*.py"]
+extend-exclude = [".venv", "data", ".runs"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+line-ending = "auto"
