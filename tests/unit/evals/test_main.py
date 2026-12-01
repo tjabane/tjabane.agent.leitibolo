@@ -99,3 +99,17 @@ class EvalsCliTests(unittest.TestCase):
             main()
         self.assertEqual(exit_result.exception.code, 2)
         load.assert_not_called()
+
+    def test_invalid_concurrency_fails_before_loading_tasks(self) -> None:
+        flag: str
+        for flag in ("--concurrency", "--grading-concurrency"):
+            with (
+                self.subTest(flag=flag),
+                patch("sys.argv", ["evals", flag, "0"]),
+                patch("evals.__main__.load_tasks") as load,
+                patch("sys.stderr", new_callable=io.StringIO),
+                self.assertRaises(SystemExit) as exit_result,
+            ):
+                main()
+            self.assertEqual(exit_result.exception.code, 2)
+            load.assert_not_called()

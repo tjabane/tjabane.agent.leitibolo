@@ -20,7 +20,8 @@ uv run --env-file .env python -X utf8 -m evals --level 1 --top-n 5
 ```
 
 The defaults are level 1, five validation tasks, ten model turns, 2048 output
-tokens per request, and the `math` and `web_search` tools. Use `--model` to override
+tokens per request, one worker, and the `math` and `web_search` tools.
+Use `--model` to override
 `MODEL_NAME`, `--max-iterations` and `--max-tokens` to change limits, or
 `--tools math` to run with only the calculator. `--tools` with no names disables
 tools. Web search requires `TAVILY_API_KEY`.
@@ -86,7 +87,13 @@ errors are saved too. Results include task data, scores, durations, raw final
 responses, errors, and run settings. Traces contain ordered conversation events,
 including tool arguments and outcomes, event IDs, run IDs, and timestamps.
 Unavailable contexts are stored as null. Unrecorded model-internal reasoning is
-not included. Interrupted runs are not saved automatically.
+not included. Completed task executions are checkpointed before grading under
+`checkpoints-<id>/` in the output directory, with each task's result and trace in
+a unique child directory. Their metadata contains the original `task_index` and
+`stage="agent_execution"`; successful executions are still unscored at that point.
+An interruption retains these completed checkpoints. In-flight tasks and partial
+grading are not saved, and automatic resume is not implemented. The final combined
+report is written only after grading completes.
 
 For programmatic use, call `evals.report.save_results(results, output_dir,
 metadata={"model": "your/model"})`; it returns the new run directory. Supply only
@@ -234,10 +241,61 @@ old development eval CLI.
 
 ## Evaluating a dataset
 
-The runner currently executes tasks sequentially, using the agent's configured
-iteration limit, and returns results in memory. The CLI persists them with
-`save_results`, including aggregate counts. Failures do not stop later tasks;
-cancellation propagates to the caller.
+Use `--concurrency N` to run up to N independent agent tasks at once. It defaults
+to 1. Each worker owns an agent and model client; every task starts with a fresh
+context and its own configured iteration budget. Workers reuse their clients
+between tasks. The final results and traces preserve input order even when tasks
+finish out of order. Progress and checkpoints identify the input index and task
+ID, including when a task ID is repeated.
+
+```powershell
+uv run --env-file .env python -X utf8 -m evals --model gpt-5-mini --max-tokens 8192 --top-n 4 --exclude-attachments --concurrency 4
+```
+
+Set `MODEL_PROVIDER=openai` and `OPENAI_API_KEY` for this example. Hugging Face
+agents use their usual model/provider settings. Higher worker counts increase
+simultaneous provider requests; SDK retries still apply to each request.
+
+Synchronous tools run in threads so web requests do not block other agents.
+Calls within a single agent turn remain sequential. The SQLite search cache uses
+separate connections per operation and can be shared by workers. Concurrent
+identical cache misses can still issue duplicate searches.
+
+Task execution and grading have independent limits. `--grading-concurrency N`
+enables DeepEval concurrency when `--judge-model` is supplied. It defaults to 1;
+deterministic answer matching remains synchronous because it makes no model
+requests. Task scoring rules are unchanged.
+
+Programmatic parallel runs supply an agent factory rather than sharing an agent:
+
+```python
+from contextlib import AbstractAsyncContextManager
+
+from agent_harness.agent.agent import Agent
+from evals.agent_factory import create_agent
+from evals.config import ModelSettings
+from evals.evaluator import EvalResult, evaluate
+from evals.gaia import GaiaTask
+
+
+async def run_parallel(tasks: list[GaiaTask]) -> list[EvalResult]:
+    settings: ModelSettings = ModelSettings.from_env()
+
+    def worker_agent() -> AbstractAsyncContextManager[Agent]:
+        return create_agent(settings, max_tokens=8192)
+
+    return await evaluate(tasks, agent_factory=worker_agent, concurrency=4)
+```
+
+The existing `evaluate(tasks, agent)` API remains sequential. Parallel calls
+require `agent_factory`, and exactly one of the two must be supplied. An optional
+`on_task_complete(index, result)` synchronous callback receives each ungraded
+execution result; the CLI uses it to checkpoint and print progress.
+
+Per-task failures are recorded without stopping other tasks. Setup, checkpoint,
+or cleanup failures abort the run and cancel other workers. Cancellation closes
+worker clients after active tool threads drain. An already executing synchronous
+tool cannot be forcibly cancelled, so tool I/O must use finite timeouts.
 
 Keep `GaiaTask` as data, `Agent` as execution, and scoring as a separate function.
 This allows different agents to run against the same questions and grading to

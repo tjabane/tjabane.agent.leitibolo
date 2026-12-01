@@ -186,6 +186,14 @@ Windows reporting failure):
 uv run --env-file .env python -X utf8 -m evals --model google/gemma-4-31B-it --level 1 --top-n 10 --exclude-attachments --max-iterations 10 --max-tokens 2048
 ```
 
+## Parallel evaluations
+
+Evaluations support `--concurrency N` (default: 1) to run independent tasks with
+separate worker clients. Completed executions are checkpointed before grading,
+and final reports retain input order. See the
+[evaluation guide](evals/README.md#evaluating-a-dataset) for concurrency, grading,
+and interruption behavior.
+
 ## Layout
 
 - `src/agent_harness/agent/`: agent, context, events, and message types.

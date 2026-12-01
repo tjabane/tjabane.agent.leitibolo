@@ -2,7 +2,9 @@
 
 import io
 import json
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
@@ -19,6 +21,24 @@ class WebSearchCacheTests(unittest.TestCase):
         self.addCleanup(self.directory.cleanup)
         self.path: Path = Path(self.directory.name) / "nested" / "search.sqlite3"
         self.cache: WebSearchCache = WebSearchCache(self.path, ttl_seconds=10)
+
+    def test_independent_worker_caches_can_read_and_write_concurrently(self) -> None:
+        barrier: threading.Barrier = threading.Barrier(4)
+
+        def write_and_read(index: int) -> str | None:
+            cache: WebSearchCache = WebSearchCache(self.path)
+            barrier.wait(timeout=3)
+            cache.put(str(index), json.dumps({"worker": index}))
+            cache.put("shared", json.dumps({"worker": index}))
+            return cache.get(str(index))
+
+        pool: ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            results: list[str | None] = list(pool.map(write_and_read, range(4)))
+        self.assertEqual(
+            [json.loads(value)["worker"] for value in results], [0, 1, 2, 3]
+        )
+        self.assertIn(json.loads(self.cache.get("shared"))["worker"], range(4))
 
     def test_hit_persists_across_tool_and_cache_instances(self) -> None:
         tool: WebSearchTool = WebSearchTool(api_key="secret", cache=self.cache)
