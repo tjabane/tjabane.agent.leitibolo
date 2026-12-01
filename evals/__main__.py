@@ -41,7 +41,7 @@ async def run(args: argparse.Namespace) -> int:
         max_iterations=args.max_iterations,
         max_tokens=args.max_tokens,
     ) as agent:
-        results = await evaluate(tasks, agent)
+        results = await evaluate(tasks, agent, judge_model=args.judge_model)
 
     destination = save_results(
         results,
@@ -57,6 +57,8 @@ async def run(args: argparse.Namespace) -> int:
             "max_iterations": args.max_iterations,
             "max_tokens": args.max_tokens,
             "instructions": agent.instructions,
+            "evaluation_framework": "deepeval",
+            "judge_model": args.judge_model,
         },
     )
     print(f"Saved results and traces to {destination}", flush=True)
@@ -78,6 +80,11 @@ async def run(args: argparse.Namespace) -> int:
         print(f"Reference: {result.task.final_answer!r}")
         if result.error is not None:
             print(f"Error: {result.error}")
+        for metric in result.metrics:
+            if metric["name"] != "Answer Match":
+                print(f"{metric['name']}: {metric['score']} — {metric['reason']}")
+                if metric.get("error"):
+                    print(f"Grading error: {metric['error']}")
 
     correct = sum(result.correct is True for result in results)
     wrong = sum(result.correct is False for result in results)
@@ -100,6 +107,10 @@ def main() -> None:
         help="Exclude tasks with files before selecting the first N questions.",
     )
     parser.add_argument("--model", help="Override MODEL_NAME.")
+    parser.add_argument(
+        "--judge-model",
+        help="Add DeepEval G-Eval semantic grading using this judge model.",
+    )
     parser.add_argument(
         "--output-dir", default=".runs/evals", help="Parent directory for saved runs."
     )

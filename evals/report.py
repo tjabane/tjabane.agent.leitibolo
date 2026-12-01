@@ -36,6 +36,7 @@ def save_results(
                 "correct": result.correct,
                 "duration_seconds": result.duration_seconds,
                 "error": result.error,
+                "metrics": result.metrics,
                 "agent_result": asdict(run.result) if run else None,
                 "context_run_id": run.context.run_id if run else None,
             }

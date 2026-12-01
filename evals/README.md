@@ -1,7 +1,7 @@
 # Evaluation design
 
 Proposed structure: dataset → agent execution → scoring → report.
-The evaluation runner coordinates these pieces.
+The evaluation runner executes our agent, then uses DeepEval to grade its outputs.
 
 ## Running from the command line
 
@@ -16,7 +16,7 @@ uv run python -m evals --level 1 --top-n 5
 To load settings from your existing `.env` file:
 
 ```powershell
-uv run --env-file .env python -m evals --level 1 --top-n 5
+uv run --env-file .env python -X utf8 -m evals --level 1 --top-n 5
 ```
 
 The defaults are level 1, five validation tasks, ten model turns, 2048 output
@@ -28,7 +28,7 @@ tools. Web search requires `TAVILY_API_KEY`.
 For the first ten Level 1 questions without attached files, use:
 
 ```powershell
-uv run --env-file .env python -m evals --model google/gemma-4-31B-it --level 1 --top-n 10 --exclude-attachments
+uv run --env-file .env python -X utf8 -m evals --model google/gemma-4-31B-it --level 1 --top-n 10 --exclude-attachments
 ```
 
 The attachment filter runs before the question limit, preserving dataset order.
@@ -71,6 +71,36 @@ not included. Interrupted runs are not saved automatically.
 For programmatic use, call `evals.report.save_results(results, output_dir,
 metadata={"model": "your/model"})`; it returns the new run directory. Supply only
 nonsecret settings in metadata. `.runs/` is ignored by Git.
+
+## DeepEval grading
+
+DeepEval is installed with the project dependencies. The default `Answer Match`
+metric extracts the final answer and compares it to the reference ignoring case
+and all whitespace, including internal spaces, tabs, and newlines. It runs locally
+without a judge API key. This is a
+development metric, not the official GAIA scorer. Historical exact-match runs
+remain unchanged; their scores are not directly comparable to this new policy.
+
+Add `--judge-model YOUR_JUDGE_MODEL` to also run DeepEval's `GEval` semantic
+correctness metric. Configure the credentials required by that DeepEval judge
+provider (for example `OPENAI_API_KEY` for an OpenAI judge). Judge calls incur
+separate inference costs. The judge sees the question, complete final response,
+and reference; references are never passed to the agent itself.
+
+The semantic rubric accepts capitalization/formatting differences and equivalent
+quantities when the units are clear in context. It does not apply a blanket
+factor-of-1000 rule. Semantic scores are separate from `Answer Match`: headline
+accuracy and the CLI exit code use the deterministic metric. Judge errors are
+saved in the metric details without discarding the answer or baseline score.
+Each saved result includes DeepEval metric scores, thresholds, success flags,
+reasons, errors, and judge/cost details when available.
+
+Successful runs with references become DeepEval `LLMTestCase`s, including their
+recorded tool arguments and outcomes. Agent failures and tasks without references
+are saved but skipped for grading. Our `traces.json` continues to contain the
+complete available event history. DeepEval also maintains its own local run
+artifacts under `.deepeval/`, which is ignored by Git. Use Python's `-X utf8`
+option on Windows because DeepEval's terminal output contains Unicode characters.
 
 Exit codes are 0 when every selected task
 passes, 1 for incorrect answers, errors, or unscored tasks, and 2 for invalid
@@ -151,8 +181,9 @@ single task. Each agent run starts with a fresh context.
 
 The evaluator extracts the text after the last `FINAL ANSWER:` marker and removes
 Markdown bold markers. If no marker is present, it uses the entire response.
-The current scorer compares extracted answers exactly after trimming surrounding
-whitespace; it does not implement the official GAIA scoring rules or convert units.
+The default DeepEval metric compares extracted answers after removing all
+whitespace and folding letter case; it does not implement the official GAIA
+scoring rules or convert units. The optional semantic judge uses the full response.
 `correct` is
 `True` or `False` for scored answers and `None` for unscored tasks. Agent failures
 retain their error and context when available. Tasks without a public reference

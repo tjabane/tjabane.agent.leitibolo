@@ -179,6 +179,11 @@ uv run --env-file .env python -X utf8 -m evals --model google/gemma-4-31B-it --l
 - `data/gaia/`: local dataset and attachments; ignored by Git.
 - `.runs/gaia/`: local predictions, traces, scores, and reports; ignored by Git.
 
+Evaluations now use DeepEval with case-insensitive answer matching and optional
+G-Eval semantic grading (`--judge-model`). Scores and reasons are saved alongside
+the results and conversation traces. Historical baselines above used the earlier
+exact-match scorer.
+
 See [the evaluation guide](evals/README.md) for setup and options. To run Gemma
 on the first ten Level 1 questions without attachments:
 

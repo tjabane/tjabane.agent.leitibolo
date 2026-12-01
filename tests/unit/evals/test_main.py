@@ -38,7 +38,9 @@ class EvalsCliTests(unittest.TestCase):
                 client.generate.return_value = response
                 output = io.StringIO()
                 with (
-                    patch.dict(os.environ, {}, clear=True),
+                    patch.dict(
+                        os.environ, {"USERPROFILE": str(Path.home())}, clear=True
+                    ),
                     patch(
                         "sys.argv",
                         [
@@ -65,12 +67,18 @@ class EvalsCliTests(unittest.TestCase):
                 report_path = next(Path(output_dir).glob("*/results.json"))
                 report = json.loads(report_path.read_text(encoding="utf-8"))
                 self.assertEqual(report["metadata"]["model"], "test/model")
+                self.assertEqual(report["metadata"]["evaluation_framework"], "deepeval")
                 self.assertEqual(report["summary"]["total"], 1)
                 self.assertEqual(
                     report["results"][0]["correct"],
                     {"PASS": True, "FAIL": False, "ERROR": None}[status],
                 )
                 self.assertTrue((report_path.parent / "traces.json").is_file())
+                if status != "ERROR":
+                    metric = report["results"][0]["metrics"][0]
+                    self.assertEqual(metric["name"], "Answer Match")
+                    self.assertEqual(metric["success"], status == "PASS")
+                    self.assertTrue(metric["reason"])
                 self.assertEqual(exit_result.exception.code, code)
                 self.assertIn(f"{status}: test", output.getvalue())
                 load.assert_called_once_with(
