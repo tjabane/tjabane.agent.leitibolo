@@ -59,7 +59,20 @@ The default instructions are GAIA's recommended system prompt, stored in
 text, and list formatting. The agent may include reasoning before the final line.
 
 The command prints each task's answer, reference, outcome, and duration, followed
-by totals. Results are kept in memory. Exit codes are 0 when every selected task
+by totals. Each completed run also saves `results.json` and `traces.json` in a
+unique directory under `.runs/evals/`; the CLI prints that path. Change the parent
+directory with `--output-dir PATH`. Runs with incorrect answers or recorded
+errors are saved too. Results include task data, scores, durations, raw final
+responses, errors, and run settings. Traces contain ordered conversation events,
+including tool arguments and outcomes, event IDs, run IDs, and timestamps.
+Unavailable contexts are stored as null. Unrecorded model-internal reasoning is
+not included. Interrupted runs are not saved automatically.
+
+For programmatic use, call `evals.report.save_results(results, output_dir,
+metadata={"model": "your/model"})`; it returns the new run directory. Supply only
+nonsecret settings in metadata. `.runs/` is ignored by Git.
+
+Exit codes are 0 when every selected task
 passes, 1 for incorrect answers, errors, or unscored tasks, and 2 for invalid
 configuration. `python -m evals --help` lists the options.
 
@@ -152,10 +165,9 @@ old development eval CLI.
 ## Evaluating a dataset
 
 The runner currently executes tasks sequentially, using the agent's configured
-iteration limit, and returns results in memory. Failures do not stop later tasks;
-cancellation propagates to the caller. Persistence and aggregate reports are
-future steps. A report can aggregate accuracy overall and by level, alongside
-errors, latency, and token usage when available.
+iteration limit, and returns results in memory. The CLI persists them with
+`save_results`, including aggregate counts. Failures do not stop later tasks;
+cancellation propagates to the caller.
 
 Keep `GaiaTask` as data, `Agent` as execution, and scoring as a separate function.
 This allows different agents to run against the same questions and grading to

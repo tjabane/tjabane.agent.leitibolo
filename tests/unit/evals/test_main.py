@@ -1,9 +1,12 @@
 """Run the evaluation entry point without external services."""
 
 import io
+import json
 import os
 import unittest
 from contextlib import redirect_stdout
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import AsyncMock, patch
 
 from evals.__main__ import main
@@ -29,7 +32,7 @@ class EvalsCliTests(unittest.TestCase):
             (Ok(ModelResponse(StopReason.COMPLETED, [ModelMessage("5")])), "FAIL", 1),
             (Err("Model unavailable"), "ERROR", 1),
         ):
-            with self.subTest(status=status):
+            with self.subTest(status=status), TemporaryDirectory() as output_dir:
                 client = AsyncMock()
                 client.__aenter__.return_value = client
                 client.generate.return_value = response
@@ -46,6 +49,8 @@ class EvalsCliTests(unittest.TestCase):
                             "1",
                             "--exclude-attachments",
                             "--tools",
+                            "--output-dir",
+                            output_dir,
                         ],
                     ),
                     patch("evals.__main__.load_tasks", return_value=[task]) as load,
@@ -57,6 +62,15 @@ class EvalsCliTests(unittest.TestCase):
                     self.assertRaises(SystemExit) as exit_result,
                 ):
                     main()
+                report_path = next(Path(output_dir).glob("*/results.json"))
+                report = json.loads(report_path.read_text(encoding="utf-8"))
+                self.assertEqual(report["metadata"]["model"], "test/model")
+                self.assertEqual(report["summary"]["total"], 1)
+                self.assertEqual(
+                    report["results"][0]["correct"],
+                    {"PASS": True, "FAIL": False, "ERROR": None}[status],
+                )
+                self.assertTrue((report_path.parent / "traces.json").is_file())
                 self.assertEqual(exit_result.exception.code, code)
                 self.assertIn(f"{status}: test", output.getvalue())
                 load.assert_called_once_with(

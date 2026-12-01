@@ -9,6 +9,7 @@ from evals.config import ModelSettings
 from .agent_factory import create_agent
 from .evaluator import evaluate
 from .gaia import load_tasks
+from .report import save_results
 
 
 def positive_int(value: str) -> int:
@@ -41,6 +42,24 @@ async def run(args: argparse.Namespace) -> int:
         max_tokens=args.max_tokens,
     ) as agent:
         results = await evaluate(tasks, agent)
+
+    destination = save_results(
+        results,
+        args.output_dir,
+        metadata={
+            "model": model,
+            "dataset": "gaia-benchmark/GAIA",
+            "split": "validation",
+            "level": args.level,
+            "top_n": args.top_n,
+            "exclude_attachments": args.exclude_attachments,
+            "tools": args.tools,
+            "max_iterations": args.max_iterations,
+            "max_tokens": args.max_tokens,
+            "instructions": agent.instructions,
+        },
+    )
+    print(f"Saved results and traces to {destination}", flush=True)
 
     for result in results:
         status = (
@@ -81,6 +100,9 @@ def main() -> None:
         help="Exclude tasks with files before selecting the first N questions.",
     )
     parser.add_argument("--model", help="Override MODEL_NAME.")
+    parser.add_argument(
+        "--output-dir", default=".runs/evals", help="Parent directory for saved runs."
+    )
     parser.add_argument("--max-iterations", type=positive_int, default=10)
     parser.add_argument("--max-tokens", type=positive_int, default=2048)
     parser.add_argument(
