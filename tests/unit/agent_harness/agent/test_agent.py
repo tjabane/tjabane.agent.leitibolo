@@ -4,8 +4,9 @@ import unittest
 from typing import Any
 from unittest.mock import AsyncMock, Mock, patch
 
-from agent_harness.agent.agent import Agent
+from agent_harness.agent.agent import Agent, AgentResult
 from agent_harness.agent.messages import ModelMessage, ToolCall, ToolResult, UserMessage
+from agent_harness.agent.policy import AgentPolicy
 from agent_harness.agent.tool import Tool, ToolDefinition
 from agent_harness.library.result import Err, Ok, Result
 from agent_harness.llm import ModelClient, ModelRequest, ModelResponse, StopReason
@@ -69,9 +70,26 @@ class ToolCallingModelClient(ModelClient):
 
 
 class AgentTests(unittest.IsolatedAsyncioTestCase):
-    async def test_last_turn_disables_tools_and_asks_for_final_answer(self) -> None:
-        tool = AddTool()
-        model = AsyncMock(spec=ModelClient)
+    async def test_run_communicates_model_turn_budget_in_first_request(self) -> None:
+        model: AsyncMock = AsyncMock(spec=ModelClient)
+        model.generate.return_value = Ok(
+            ModelResponse(StopReason.COMPLETED, [ModelMessage("4")])
+        )
+        agent: Agent = Agent(
+            "Answer the question.", model, [AddTool()], max_iterations=3
+        )
+
+        await agent.run("What is 2 + 2?")
+
+        request: ModelRequest = model.generate.await_args.args[0]
+        self.assertIn("3 model turns", request.instructions)
+        self.assertIn("including your final answer", request.instructions)
+
+    async def test_instructions_and_tools_remain_available_on_every_turn(self) -> None:
+        tool: AddTool = AddTool()
+        model: AsyncMock = AsyncMock(spec=ModelClient)
+        policy: Mock = Mock(spec=AgentPolicy)
+        policy.amend_instructions.return_value = "Policy-amended instructions."
         model.generate.side_effect = [
             Ok(
                 ModelResponse(
@@ -80,18 +98,25 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             ),
             Ok(ModelResponse(StopReason.COMPLETED, [ModelMessage("4")])),
         ]
-        agent = Agent("Answer the question.", model, [tool], max_iterations=2)
+        agent: Agent = Agent(
+            "Answer the question.", model, [tool], max_iterations=2, policy=policy
+        )
+        policy.amend_instructions.assert_called_once_with(
+            instructions="Answer the question.", max_iterations=2
+        )
 
-        result = await agent.run("What is 2 + 2?")
+        result: AgentResult = await agent.run("What is 2 + 2?")
 
         self.assertEqual(result.result, Ok("4"))
-        requests = [call.args[0] for call in model.generate.await_args_list]
-        self.assertEqual(requests[0].tools, [tool.definition])
-        self.assertIn("2 model turns remaining", requests[0].instructions)
-        self.assertEqual(requests[1].tools, [])
-        self.assertEqual(requests[1].tool_choice, "none")
-        self.assertIn("This is your final turn", requests[1].instructions)
+        requests: list[ModelRequest] = [
+            call.args[0] for call in model.generate.await_args_list
+        ]
+        for request in requests:
+            self.assertEqual(request.instructions, "Policy-amended instructions.")
+            self.assertEqual(request.tools, [tool.definition])
+            self.assertEqual(request.tool_choice, "auto")
         self.assertEqual(tool.calls, [{"a": 2, "b": 2}])
+        policy.amend_instructions.assert_called_once()
 
     async def test_run_accepts_stop_sequence_answer(self) -> None:
         tool = AddTool()
@@ -582,14 +607,13 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             result.result, Err("Max iterations reached without a final result.")
         )
         self.assertEqual(model_client.generate.await_count, 3)
-        self.assertEqual(tool.calls, [{"a": 2}] * 2)
+        self.assertEqual(tool.calls, [{"a": 2}] * 3)
         history = [UserMessage(content="What is 2 + 2?")]
         for index, call in enumerate(model_client.generate.await_args_list):
             self.assertEqual(call.args[0].messages, history)
-            if index == 2:
-                self.assertEqual(call.args[0].tools, [])
-                self.assertEqual(call.args[0].tool_choice, "none")
-                continue
+            self.assertEqual(call.args[0].instructions, agent.instructions)
+            self.assertEqual(call.args[0].tools, [tool.definition])
+            self.assertEqual(call.args[0].tool_choice, "auto")
             history.extend(
                 [
                     tool_calls[index],

@@ -179,6 +179,17 @@ uv run --env-file .env python -X utf8 -m evals --model google/gemma-4-31B-it --l
 - `data/gaia/`: local dataset and attachments; ignored by Git.
 - `.runs/gaia/`: local predictions, traces, scores, and reports; ignored by Git.
 
+The agent accepts an optional `policy=AgentPolicy()` in its constructor. Its
+`amend_instructions` method is called once during construction; the default policy
+appends the total model-turn budget, including the final answer, and asks the
+model to verify evidence, source requirements, calculations, units, rounding,
+and answer scope against the question before submitting. This is prompt guidance;
+there is no separate verifier stage in the loop. The same amended
+instructions are sent each turn, without a countdown. Tools remain available
+through the final allowed iteration; reaching the limit without an answer returns
+an error. Historical baselines above included additional per-turn instructions
+and a forced final-answer turn, since removed.
+
 Evaluations now use DeepEval with case-insensitive answer matching and optional
 G-Eval semantic grading (`--judge-model`). Scores and reasons are saved alongside
 the results and conversation traces. Historical baselines above used the earlier

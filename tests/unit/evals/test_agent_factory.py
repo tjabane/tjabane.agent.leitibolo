@@ -18,7 +18,8 @@ class AgentFactoryTests(unittest.IsolatedAsyncioTestCase):
                 tool_names=[],
             ) as agent:
                 self.assertIs(agent.model_client, client)
-                self.assertEqual(agent.instructions, GAIA_PROMPT)
+                self.assertTrue(agent.instructions.startswith(GAIA_PROMPT + "\n\n"))
+                self.assertIn("10 model turns", agent.instructions)
         client.__aexit__.assert_awaited_once()
 
     async def test_configures_agent_and_closes_client_after_caller_error(self):
@@ -37,7 +38,10 @@ class AgentFactoryTests(unittest.IsolatedAsyncioTestCase):
                     max_tokens=512,
                 ) as agent:
                     self.assertIs(agent.model_client, client)
-                    self.assertEqual(agent.instructions, "Custom instructions.")
+                    self.assertTrue(
+                        agent.instructions.startswith("Custom instructions.\n\n")
+                    )
+                    self.assertIn("4 model turns", agent.instructions)
                     self.assertEqual(agent.max_iterations, 4)
                     self.assertEqual([t.definition.name for t in agent.tools], ["math"])
                     raise RuntimeError("evaluation failed")
