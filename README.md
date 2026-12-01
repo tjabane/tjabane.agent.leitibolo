@@ -89,6 +89,10 @@ agent = Agent("Search the web when needed.", client, tools=[WebSearchTool()])
 ```
 
 The tool returns JSON containing source titles, URLs, and relevant snippets.
+Evaluation runs now reuse successful searches for 24 hours through a persistent
+SQLite cache at `.runs/cache/web_search.sqlite3`. Directly constructed tools can
+opt in using `WebSearchTool(cache=WebSearchCache(path))`, importing both classes
+from `agent_harness.tools`. See the evaluation guide for cache configuration.
 Search failures are raised for the agent to wrap in `Err` tool results. The
 GAIA eval factory enables both web search and the math calculator by default.
 
@@ -184,8 +188,10 @@ The agent accepts an optional `policy=AgentPolicy()` in its constructor. Its
 appends the total model-turn budget, including the final answer, and asks the
 model to verify evidence, source requirements, calculations, units, rounding,
 and answer scope against the question before submitting. This is prompt guidance;
-there is no separate verifier stage in the loop. The same amended
-instructions are sent each turn, without a countdown. Tools remain available
+there is no separate verifier stage in the loop. The amended instructions are
+sent each turn, without a countdown. On the final allowed model turn, the policy
+appends a reminder to return the best supported answer from available evidence
+and state any evidence limitations. Tools remain available
 through the final allowed iteration; reaching the limit without an answer returns
 an error. Historical baselines above included additional per-turn instructions
 and a forced final-answer turn, since removed.

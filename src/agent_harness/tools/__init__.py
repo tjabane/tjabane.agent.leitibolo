@@ -2,5 +2,6 @@
 
 from .math import MathTool
 from .web_search import WebSearchTool
+from .web_search_cache import WebSearchCache
 
-__all__ = ["MathTool", "WebSearchTool"]
+__all__: list[str] = ["MathTool", "WebSearchCache", "WebSearchTool"]

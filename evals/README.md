@@ -25,6 +25,26 @@ tokens per request, and the `math` and `web_search` tools. Use `--model` to over
 `--tools math` to run with only the calculator. `--tools` with no names disables
 tools. Web search requires `TAVILY_API_KEY`.
 
+Evaluation agents cache successful web searches for 24 hours in
+`.runs/cache/web_search.sqlite3`. Repeated searches reuse the saved response
+across runs instead of spending Tavily credits. New or expired searches still
+make live requests and require `TAVILY_API_KEY`; cache hits do not require a key.
+Old evaluation traces are not automatically imported into the cache.
+
+The key includes the provider and every search option, including `max_results`.
+Query normalization trims surrounding whitespace only; capitalization and
+punctuation remain significant. Failed or malformed provider responses are not
+cached. Returned source JSON has the same format for cached and live results.
+
+For programmatic runs, pass `web_search_cache_path=PATH` to `create_agent()` to
+select a database, or `web_search_cache_path=None` to disable caching. For tools
+constructed directly, inject `WebSearchCache(path, ttl_seconds=86400)` using
+`WebSearchTool(cache=cache)`; a plain `WebSearchTool()` remains uncached. The cache
+uses SQLite from the Python standard library and `.runs/` is ignored by Git.
+Cache-only and explicit refresh modes, per-call cache metadata in traces, and
+fixed cache snapshots remain follow-up work. Policy comparisons should account
+for the difference between live retrieval and reused search evidence.
+
 For the first ten Level 1 questions without attached files, use:
 
 ```powershell

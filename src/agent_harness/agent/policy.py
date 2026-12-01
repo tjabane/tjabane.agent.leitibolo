@@ -26,3 +26,18 @@ class AgentPolicy:
             "If all requirements are satisfied, submit the answer using the "
             "results already available."
         )
+
+    def final_turn_instructions(self, instructions: str) -> str:
+        """Add a reminder that the current model turn is the last available.
+
+        Args:
+            instructions: The agent's policy-amended instructions.
+
+        Returns:
+            Instructions requesting a final answer from the available evidence.
+        """
+        return (
+            f"{instructions}\n\nThis is your final model turn. Return your best "
+            "supported final answer now using the evidence already available. "
+            "If the evidence is insufficient, state that limitation."
+        )

@@ -47,9 +47,13 @@ class Agent:
     async def run(self, query: str) -> AgentResult:
         context: Context = Context()
         context.add_event(message=UserMessage(content=query))
-        for _ in range(self.max_iterations):
-            request = ModelRequest(
-                instructions=self.instructions,
+        iteration: int
+        for iteration in range(self.max_iterations):
+            instructions: str = self.instructions
+            if iteration == self.max_iterations - 1:
+                instructions = self.policy.final_turn_instructions(self.instructions)
+            request: ModelRequest = ModelRequest(
+                instructions=instructions,
                 messages=[event.message for event in context.events],
                 tools=[tool.definition for tool in self.tools],
                 tool_choice="auto",
