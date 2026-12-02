@@ -13,7 +13,7 @@ from agent_harness.library.result import Err, Result
 from agent_harness.llm import ImageRequest, ModelClient
 
 
-class MediaReaderTool(Tool):
+class ImageReaderTool(Tool):
     """Convert images to PNG and describe them through an injected model client."""
 
     def __init__(

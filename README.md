@@ -102,17 +102,17 @@ support image input; choose a model and provider that accept images. Image
 requests contain bytes, a MIME type, and a prompt, separate from conversation
 messages. `UserMessage` remains text-only.
 
-`MediaReaderTool` accepts a caller-owned `ModelClient`, reads local images,
+`ImageReaderTool` accepts a caller-owned `ModelClient`, reads local images,
 and converts Pillow-supported formats to PNG before requesting a description.
 Animated and multipage images use the first frame/page. It can use a separate
 vision model from the main agent, and tests can inject a fake `ModelClient`.
 
 ```python
 from agent_harness.llm import OpenAIModelClient
-from agent_harness.tools import MediaReaderTool
+from agent_harness.tools import ImageReaderTool
 
 async with OpenAIModelClient(model="gpt-5") as vision_client:
-    tool: MediaReaderTool = MediaReaderTool(model_client=vision_client)
+    tool: ImageReaderTool = ImageReaderTool(model_client=vision_client)
     description: str = await tool.execute(file_path="image.jpg")
 ```
 

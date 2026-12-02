@@ -20,7 +20,7 @@ from agent_harness.llm import (
     ModelRequest,
     ModelResponse,
 )
-from agent_harness.tools.files import MediaReaderTool
+from agent_harness.tools.files import ImageReaderTool
 
 
 class FakeModelClient(ModelClient):
@@ -40,7 +40,7 @@ class FakeModelClient(ModelClient):
         return self.result
 
 
-class MediaReaderToolTests(unittest.IsolatedAsyncioTestCase):
+class ImageReaderToolTests(unittest.IsolatedAsyncioTestCase):
     """Verify image decoding and the shared model contract without SDK mocks."""
 
     async def test_formats_are_sent_as_png_regardless_of_extension(self) -> None:
@@ -56,7 +56,7 @@ class MediaReaderToolTests(unittest.IsolatedAsyncioTestCase):
                 with Image.new("RGB", (8, 6), "red") as image:
                     image.save(path, format=image_format)
                 client: FakeModelClient = FakeModelClient()
-                tool: MediaReaderTool = MediaReaderTool(client)
+                tool: ImageReaderTool = ImageReaderTool(client)
                 self.assertEqual(
                     await tool.execute(file_path=str(path)), "A red image."
                 )
@@ -75,12 +75,12 @@ class MediaReaderToolTests(unittest.IsolatedAsyncioTestCase):
             path.write_text("not an image", encoding="utf-8")
             client: FakeModelClient = FakeModelClient()
             with self.assertRaisesRegex(ValueError, "Cannot decode image"):
-                await MediaReaderTool(client).execute(file_path=str(path))
+                await ImageReaderTool(client).execute(file_path=str(path))
             self.assertEqual(client.requests, [])
 
     async def test_missing_file_and_invalid_arguments(self) -> None:
         directory: str
-        tool: MediaReaderTool = MediaReaderTool(FakeModelClient())
+        tool: ImageReaderTool = ImageReaderTool(FakeModelClient())
         with self.assertRaises(TypeError):
             await tool.execute()
         with self.assertRaises(TypeError):
@@ -99,7 +99,7 @@ class MediaReaderToolTests(unittest.IsolatedAsyncioTestCase):
             with Image.new("RGB", (2, 2)) as image:
                 image.save(path)
             client: FakeModelClient = FakeModelClient()
-            tool: MediaReaderTool = MediaReaderTool(client)
+            tool: ImageReaderTool = ImageReaderTool(client)
             client.result = Err("Provider unavailable")
             with self.assertRaisesRegex(RuntimeError, "Provider unavailable"):
                 await tool.execute(file_path=str(path))
@@ -112,7 +112,7 @@ class MediaReaderToolTests(unittest.IsolatedAsyncioTestCase):
             with Image.new("RGB", (2, 2)) as image:
                 image.save(path)
             vision: FakeModelClient = FakeModelClient()
-            agent: Agent = Agent("", FakeModelClient(), [MediaReaderTool(vision)])
+            agent: Agent = Agent("", FakeModelClient(), [ImageReaderTool(vision)])
             outcomes: list[ToolResult] = await agent._execute_tool_calls(
                 [ToolCall("image", "media_reader", {"file_path": str(path)})]
             )
