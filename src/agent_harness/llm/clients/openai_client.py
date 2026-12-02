@@ -11,8 +11,8 @@ from openai.types.chat import ChatCompletion
 from agent_harness.agent.messages import ModelMessage, ToolCall, ToolResult, UserMessage
 from agent_harness.library.result import Err, Ok, Result
 
-from ..types import ModelRequest, ModelResponse, StopReason
-from .model_client import ModelClient
+from ..types import ImageRequest, ModelRequest, ModelResponse, StopReason
+from .model_client import ModelClient, image_description
 
 _STOP_REASONS: dict[str, StopReason] = {
     "stop": StopReason.COMPLETED,
@@ -126,12 +126,57 @@ class OpenAIModelClient(ModelClient):
                         "schema": request.response_schema,
                     },
                 }
+            return await self._generate(options)
+        except Exception as error:
+            # Avoid echoing provider response bodies or request data in errors.
+            return Err(f"OpenAI request failed: {type(error).__name__}.")
+
+    async def read_image(self, request: ImageRequest) -> Result[str, str]:
+        """Describe an image independently of the agent conversation.
+
+        Args:
+            request: Image bytes, MIME type, and description instructions.
+
+        Returns:
+            Description text or a provider/response error.
+        """
+        return image_description(
+            await self._generate(
+                {
+                    "model": self._model,
+                    "max_completion_tokens": self._max_tokens,
+                    "store": False,
+                    "messages": [
+                        {
+                            "role": "user",
+                            "content": [
+                                {"type": "text", "text": request.prompt},
+                                {
+                                    "type": "image_url",
+                                    "image_url": {"url": request.data_url},
+                                },
+                            ],
+                        }
+                    ],
+                }
+            )
+        )
+
+    async def _generate(self, options: dict[str, Any]) -> Result[ModelResponse, str]:
+        """Send provider options using the configured SDK limits and retries.
+
+        Args:
+            options: OpenAI chat completion arguments.
+
+        Returns:
+            A normalized response or a sanitized request error.
+        """
+        try:
             response: ChatCompletion = await self._client.chat.completions.create(
                 **options
             )
             return Ok(_normalize_response(response))
         except Exception as error:
-            # Avoid echoing provider response bodies or request data in errors.
             return Err(f"OpenAI request failed: {type(error).__name__}.")
 
 

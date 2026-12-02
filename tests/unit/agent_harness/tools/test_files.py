@@ -104,7 +104,7 @@ class FileReaderToolTests(unittest.TestCase):
             open_document: Mock
 
             with patch(
-                "agent_harness.tools.files.Document",
+                "agent_harness.tools.files.files.Document",
                 side_effect=RuntimeError("Document could not be opened"),
             ) as open_document:
                 with self.assertRaisesRegex(
@@ -196,7 +196,7 @@ class FileReaderToolTests(unittest.TestCase):
             tool: FileReaderTool = FileReaderTool()
 
             with patch(
-                "agent_harness.tools.files.load_workbook", return_value=workbook
+                "agent_harness.tools.files.files.load_workbook", return_value=workbook
             ):
                 with self.assertRaisesRegex(
                     ValueError, r"Failed to read file .*: Cells could not be read"
