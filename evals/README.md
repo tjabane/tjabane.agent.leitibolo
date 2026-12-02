@@ -5,6 +5,21 @@ The evaluation runner executes our agent, then uses DeepEval to grade its output
 
 ## Running from the command line
 
+To let the agent open web search results, include `web_browse` in `--tools`:
+
+```powershell
+uv run --env-file .env python -m evals --tools math web_search web_browse
+```
+
+`WebBrowseTool` in `agent_harness.tools.web.browsing` accepts exactly one `url`
+argument and returns JSON with `title`, `source_url` (after redirects), and
+`text`. It uses Requests and Beautiful Soup without an API key. Only HTTP(S) HTML
+pages are supported; JavaScript is not executed. Scripts, styles, templates,
+and head metadata are removed, but navigation text may remain. Defaults are a
+30-second HTTP timeout, at most five redirects, and a 2 MB decompressed download
+limit. Missing titles return an empty string; unsupported content, empty pages,
+invalid URLs, and request failures produce tool errors. Browsing is opt-in.
+
 From the repository root, set `MODEL_NAME` to a hosted Hugging Face chat model
 with tool support, and configure `HF_TOKEN` and `TAVILY_API_KEY` in your shell.
 An existing Hugging Face login can also supply the token.

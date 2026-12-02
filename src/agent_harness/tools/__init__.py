@@ -2,7 +2,14 @@
 
 from .files import FileReaderTool
 from .math import MathTool
+from .web import WebBrowseTool
 from .web_search import WebSearchTool
 from .web_search_cache import WebSearchCache
 
-__all__: list[str] = ["FileReaderTool", "MathTool", "WebSearchCache", "WebSearchTool"]
+__all__: list[str] = [
+    "FileReaderTool",
+    "MathTool",
+    "WebBrowseTool",
+    "WebSearchCache",
+    "WebSearchTool",
+]
