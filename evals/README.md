@@ -1,7 +1,7 @@
 # Evaluation design
 
 Proposed structure: dataset → agent execution → scoring → report.
-The evaluation runner coordinates these pieces.
+The evaluation runner executes our agent, then uses DeepEval to grade its outputs.
 
 ## Running from the command line
 
@@ -16,19 +16,40 @@ uv run python -m evals --level 1 --top-n 5
 To load settings from your existing `.env` file:
 
 ```powershell
-uv run --env-file .env python -m evals --level 1 --top-n 5
+uv run --env-file .env python -X utf8 -m evals --level 1 --top-n 5
 ```
 
 The defaults are level 1, five validation tasks, ten model turns, 2048 output
-tokens per request, and the `math` and `web_search` tools. Use `--model` to override
+tokens per request, one worker, and the `math` and `web_search` tools.
+Use `--model` to override
 `MODEL_NAME`, `--max-iterations` and `--max-tokens` to change limits, or
 `--tools math` to run with only the calculator. `--tools` with no names disables
 tools. Web search requires `TAVILY_API_KEY`.
 
+Evaluation agents cache successful web searches for 24 hours in
+`.runs/cache/web_search.sqlite3`. Repeated searches reuse the saved response
+across runs instead of spending Tavily credits. New or expired searches still
+make live requests and require `TAVILY_API_KEY`; cache hits do not require a key.
+Old evaluation traces are not automatically imported into the cache.
+
+The key includes the provider and every search option, including `max_results`.
+Query normalization trims surrounding whitespace only; capitalization and
+punctuation remain significant. Failed or malformed provider responses are not
+cached. Returned source JSON has the same format for cached and live results.
+
+For programmatic runs, pass `web_search_cache_path=PATH` to `create_agent()` to
+select a database, or `web_search_cache_path=None` to disable caching. For tools
+constructed directly, inject `WebSearchCache(path, ttl_seconds=86400)` using
+`WebSearchTool(cache=cache)`; a plain `WebSearchTool()` remains uncached. The cache
+uses SQLite from the Python standard library and `.runs/` is ignored by Git.
+Cache-only and explicit refresh modes, per-call cache metadata in traces, and
+fixed cache snapshots remain follow-up work. Policy comparisons should account
+for the difference between live retrieval and reused search evidence.
+
 For the first ten Level 1 questions without attached files, use:
 
 ```powershell
-uv run --env-file .env python -m evals --model google/gemma-4-31B-it --level 1 --top-n 10 --exclude-attachments
+uv run --env-file .env python -X utf8 -m evals --model google/gemma-4-31B-it --level 1 --top-n 10 --exclude-attachments
 ```
 
 The attachment filter runs before the question limit, preserving dataset order.
@@ -66,15 +87,103 @@ errors are saved too. Results include task data, scores, durations, raw final
 responses, errors, and run settings. Traces contain ordered conversation events,
 including tool arguments and outcomes, event IDs, run IDs, and timestamps.
 Unavailable contexts are stored as null. Unrecorded model-internal reasoning is
-not included. Interrupted runs are not saved automatically.
+not included. Completed task executions are checkpointed before grading under
+`checkpoints-<id>/` in the output directory, with each task's result and trace in
+a unique child directory. Their metadata contains the original `task_index` and
+`stage="agent_execution"`; successful executions are still unscored at that point.
+An interruption retains these completed checkpoints. In-flight tasks and partial
+grading are not saved, and automatic resume is not implemented. The final combined
+report is written only after grading completes.
 
 For programmatic use, call `evals.report.save_results(results, output_dir,
 metadata={"model": "your/model"})`; it returns the new run directory. Supply only
 nonsecret settings in metadata. `.runs/` is ignored by Git.
 
+## Agent completion
+
+Agents return completed model responses directly for answer extraction and
+offline grading. The experimental separate LLM verifier was removed because it
+accepted incorrect answers, rejected usable answers, and added model requests
+and runtime errors without a demonstrated accuracy benefit in the selected runs.
+See the [decision and experiment notes](../tmp/answer-verification-workflow.md).
+Historical results and verification traces remain saved in their run directories.
+
+To use an OpenAI answering agent, set `MODEL_PROVIDER=openai` and
+`OPENAI_API_KEY`, then run:
+
+```powershell
+uv run --env-file .env python -X utf8 -m evals --model gpt-5-mini --max-tokens 8192 --top-n 1 --exclude-attachments
+```
+
+The model's completion budget includes reasoning tokens. Hugging Face providers
+use `HF_TOKEN`; `MODEL_PROVIDER` defaults to `auto` for Hugging Face inference.
+
+## DeepEval grading
+
+DeepEval runs our local `Answer Match` metric, backed by the versioned policy in
+`evals/scoring.py`. It requires no judge API key. `gaia-compatible-v1` follows the
+[official GAIA scorer](https://huggingface.co/spaces/gaia-benchmark/leaderboard/blob/9f133d71362e77b3539f1514f31b9c101a545fec/scorer.py)
+at the pinned revision, selecting comparison rules from the reference type:
+
+- Numbers are compared as floats. Predictions may contain dollar/percent signs
+  and grouping commas. `17.0` matches `17`; `1 7` and `17000` do not match `17`.
+- Ordered lists accept comma/semicolon separators, compare numeric elements
+  numerically, and preserve punctuation in text elements.
+- Ordinary text ignores whitespace, ASCII punctuation, and letter case. The
+  paper title's hyphen is therefore insignificant.
+
+Empty answers and non-finite numbers are rejected. The latter deliberately avoids
+the upstream invalid-number-to-infinity sentinel edge case. No unit conversion,
+substring matching, or floating-point tolerance is added. References remain
+unchanged, including cases that warrant manual review.
+
+Every saved report records the scorer version, upstream revision, and extraction
+version under `metadata.grading`. Older reports remain historical measurements
+under their recorded policies; use separate regrades for comparisons.
+
+Add `--judge-model YOUR_JUDGE_MODEL` to also run DeepEval's `GEval` semantic
+correctness metric. Configure the credentials required by that DeepEval judge
+provider (for example `OPENAI_API_KEY` for an OpenAI judge). Judge calls incur
+separate inference costs. The judge sees the question, complete final response,
+and reference; references are never passed to the agent itself.
+
+The semantic rubric accepts capitalization/formatting differences and equivalent
+quantities when the units are clear in context. It does not apply a blanket
+factor-of-1000 rule. Semantic scores are separate from `Answer Match`: headline
+accuracy and the CLI exit code use the deterministic metric. Judge errors are
+saved in the metric details without discarding the answer or baseline score.
+Each saved result includes DeepEval metric scores, thresholds, success flags,
+reasons, errors, and judge/cost details when available.
+
+Successful runs with references become DeepEval `LLMTestCase`s, including their
+recorded tool arguments and outcomes. Agent failures and tasks without references
+are saved but skipped for grading. Our `traces.json` continues to contain the
+complete available event history. DeepEval also maintains its own local run
+artifacts under `.deepeval/`, which is ignored by Git. Use Python's `-X utf8`
+option on Windows because DeepEval's terminal output contains Unicode characters.
+
 Exit codes are 0 when every selected task
 passes, 1 for incorrect answers, errors, or unscored tasks, and 2 for invalid
 configuration. `python -m evals --help` lists the options.
+
+## Offline regrading
+
+Regrade existing responses without running agents or model judges:
+
+```powershell
+uv run python -X utf8 -m evals.regrade .runs/evals/RUN_ID
+```
+
+Multiple source paths are accepted. New reports and preserved traces are saved
+under `.runs/regrades/` (override with `--output-dir`). The source files are never
+overwritten. Regrades record the original file hash, run ID, summary, and grading
+policy, and retain each row's former judgment under `source_grading`.
+
+Only successful raw responses with public references are re-extracted and scored.
+Runtime failures remain failures even if their traces contain correct candidates.
+Missing raw responses become grading errors; missing references remain unscored.
+Previous semantic scores are preserved as historical data, not reused as fresh
+judgments. New regrade metrics are deterministic only.
 
 ## Reading GAIA tasks
 
@@ -149,14 +258,22 @@ the raw response and conversation context), correctness, duration, and any error
 `evaluate_task(task, agent)` runs a
 single task. Each agent run starts with a fresh context.
 
-The evaluator extracts the text after the last `FINAL ANSWER:` marker and removes
-Markdown bold markers. If no marker is present, it uses the entire response.
-The current scorer compares extracted answers exactly after trimming surrounding
-whitespace; it does not implement the official GAIA scoring rules or convert units.
+The `final-answer-line-v2` parser uses the last standalone `FINAL ANSWER:` line,
+ignoring markers mentioned in prose, block quotes, or embedded code examples.
+An empty declaration stays empty instead of consuming the next line. Balanced
+Markdown emphasis/code wrappers and a whole response in a single plain-text code
+fence are supported. Without a standalone marker, the plain response is used.
+The GAIA-compatible comparison policy above scores the extracted field. The
+optional semantic judge separately reviews the full response.
 `correct` is
 `True` or `False` for scored answers and `None` for unscored tasks. Agent failures
 retain their error and context when available. Tasks without a public reference
-answer run but remain unscored. Attachment tasks return an unsupported error
+answer run but remain unscored. `error` identifies runtime failures;
+`grading_error` identifies failures of the deterministic grading backend, whose
+answers and traces remain available. Summaries partition results into `correct`,
+`wrong`, `errors` (runtime), `grading_errors`, and `unscored`. A semantic judge's
+error stays in its metric details and does not invalidate a deterministic score.
+Attachment tasks return an unsupported error
 without running the agent. An empty task selection raises `ValueError`.
 
 These modules can be imported from the repository root; they do not depend on the
@@ -164,10 +281,61 @@ old development eval CLI.
 
 ## Evaluating a dataset
 
-The runner currently executes tasks sequentially, using the agent's configured
-iteration limit, and returns results in memory. The CLI persists them with
-`save_results`, including aggregate counts. Failures do not stop later tasks;
-cancellation propagates to the caller.
+Use `--concurrency N` to run up to N independent agent tasks at once. It defaults
+to 1. Each worker owns an agent and model client; every task starts with a fresh
+context and its own configured iteration budget. Workers reuse their clients
+between tasks. The final results and traces preserve input order even when tasks
+finish out of order. Progress and checkpoints identify the input index and task
+ID, including when a task ID is repeated.
+
+```powershell
+uv run --env-file .env python -X utf8 -m evals --model gpt-5-mini --max-tokens 8192 --top-n 4 --exclude-attachments --concurrency 4
+```
+
+Set `MODEL_PROVIDER=openai` and `OPENAI_API_KEY` for this example. Hugging Face
+agents use their usual model/provider settings. Higher worker counts increase
+simultaneous provider requests; SDK retries still apply to each request.
+
+Synchronous tools run in threads so web requests do not block other agents.
+Calls within a single agent turn remain sequential. The SQLite search cache uses
+separate connections per operation and can be shared by workers. Concurrent
+identical cache misses can still issue duplicate searches.
+
+Task execution and grading have independent limits. `--grading-concurrency N`
+enables DeepEval concurrency when `--judge-model` is supplied. It defaults to 1;
+deterministic answer matching remains synchronous because it makes no model
+requests. Task scoring rules are unchanged.
+
+Programmatic parallel runs supply an agent factory rather than sharing an agent:
+
+```python
+from contextlib import AbstractAsyncContextManager
+
+from agent_harness.agent.agent import Agent
+from evals.agent_factory import create_agent
+from evals.config import ModelSettings
+from evals.evaluator import EvalResult, evaluate
+from evals.gaia import GaiaTask
+
+
+async def run_parallel(tasks: list[GaiaTask]) -> list[EvalResult]:
+    settings: ModelSettings = ModelSettings.from_env()
+
+    def worker_agent() -> AbstractAsyncContextManager[Agent]:
+        return create_agent(settings, max_tokens=8192)
+
+    return await evaluate(tasks, agent_factory=worker_agent, concurrency=4)
+```
+
+The existing `evaluate(tasks, agent)` API remains sequential. Parallel calls
+require `agent_factory`, and exactly one of the two must be supplied. An optional
+`on_task_complete(index, result)` synchronous callback receives each ungraded
+execution result; the CLI uses it to checkpoint and print progress.
+
+Per-task failures are recorded without stopping other tasks. Setup, checkpoint,
+or cleanup failures abort the run and cancel other workers. Cancellation closes
+worker clients after active tool threads drain. An already executing synchronous
+tool cannot be forcibly cancelled, so tool I/O must use finite timeouts.
 
 Keep `GaiaTask` as data, `Agent` as execution, and scoring as a separate function.
 This allows different agents to run against the same questions and grading to

@@ -2,13 +2,14 @@
 
 import asyncio
 import unittest
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 from evals.evaluator import evaluate, evaluate_task, extract_final_answer, score_answer
 from evals.gaia import GaiaTask
+from evals.metrics import AnswerMatchMetric
 
 from agent_harness.agent.agent import Agent
-from agent_harness.agent.messages import ModelMessage, UserMessage
+from agent_harness.agent.messages import ModelMessage, ToolCall, UserMessage
 from agent_harness.library.result import Err, Ok
 from agent_harness.llm import ModelClient, ModelResponse, StopReason
 
@@ -36,6 +37,9 @@ class EvaluatorTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(result.correct)
         self.assertEqual(result.answer, "4")
         self.assertEqual(result.agent_result.result, Ok(response))
+        self.assertEqual(result.metrics[0]["name"], "Answer Match")
+        self.assertEqual(result.metrics[0]["score"], 1.0)
+        self.assertIsNotNone(result.metrics[0]["reason"])
         self.assertEqual(
             result.agent_result.context.events[-1].message.content, response
         )
@@ -111,3 +115,75 @@ class EvaluatorTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(score_answer(" 4\n", "4"))
         self.assertFalse(score_answer("-4", "4"))
         self.assertFalse(score_answer("1.7", "17"))
+        self.assertTrue(score_answer("right", "Right"))
+        self.assertTrue(score_answer(" New\tYork\n", "new york"))
+        self.assertTrue(score_answer("A \u2227 B", "a\u2227b"))
+        self.assertFalse(score_answer("1\u00a0000", "1000"))
+        self.assertFalse(score_answer("17000", "17"))
+
+    async def test_exports_tool_calls_and_keeps_judge_scores_separate(self):
+        from evals.evaluator import to_test_case
+
+        class SemanticStub(AnswerMatchMetric):
+            @property
+            def __name__(self):
+                return "Semantic Correctness"
+
+            def measure(self, *args, **kwargs):
+                self.score = 1.0
+                self.success = True
+                self.reason = "Equivalent units."
+                return self.score
+
+        self.client.generate.side_effect = [
+            Ok(ModelResponse(StopReason.TOOL_CALL, [ToolCall("c1", "missing", {})])),
+            Ok(
+                ModelResponse(
+                    StopReason.COMPLETED,
+                    [ModelMessage("17000 hours. FINAL ANSWER: 17000")],
+                )
+            ),
+        ]
+        with patch(
+            "evals.evaluator.semantic_correctness", return_value=SemanticStub()
+        ) as judge:
+            result = (
+                await evaluate(
+                    [task(**{"Final answer": "17"})],
+                    self.agent,
+                    judge_model="test-judge",
+                )
+            )[0]
+        judge.assert_called_once_with("test-judge")
+        self.assertFalse(result.correct)
+        semantic = next(
+            m for m in result.metrics if m["name"] == "Semantic Correctness"
+        )
+        self.assertTrue(semantic["success"])
+        case = to_test_case(result, 0)
+        self.assertEqual(case.tools_called[0].name, "missing")
+        self.assertEqual(
+            case.tools_called[0].output, {"error": "ValueError: Unknown tool: missing"}
+        )
+
+    async def test_judge_failure_preserves_answer_and_baseline(self):
+        class BrokenJudge(AnswerMatchMetric):
+            @property
+            def __name__(self):
+                return "Semantic Correctness"
+
+            def measure(self, *args, **kwargs):
+                raise RuntimeError("Judge unavailable")
+
+        self.client.generate.return_value = Ok(
+            ModelResponse(StopReason.COMPLETED, [ModelMessage("4")])
+        )
+        with patch("evals.evaluator.semantic_correctness", return_value=BrokenJudge()):
+            result = (await evaluate([task()], self.agent, judge_model="test"))[0]
+        self.assertTrue(result.correct)
+        self.assertEqual(result.answer, "4")
+        self.assertIsNone(result.error)
+        semantic = next(
+            m for m in result.metrics if m["name"] == "Semantic Correctness"
+        )
+        self.assertIn("Judge unavailable", semantic["error"])

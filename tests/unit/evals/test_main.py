@@ -38,7 +38,9 @@ class EvalsCliTests(unittest.TestCase):
                 client.generate.return_value = response
                 output = io.StringIO()
                 with (
-                    patch.dict(os.environ, {}, clear=True),
+                    patch.dict(
+                        os.environ, {"USERPROFILE": str(Path.home())}, clear=True
+                    ),
                     patch(
                         "sys.argv",
                         [
@@ -65,18 +67,26 @@ class EvalsCliTests(unittest.TestCase):
                 report_path = next(Path(output_dir).glob("*/results.json"))
                 report = json.loads(report_path.read_text(encoding="utf-8"))
                 self.assertEqual(report["metadata"]["model"], "test/model")
+                self.assertEqual(report["metadata"]["evaluation_framework"], "deepeval")
                 self.assertEqual(report["summary"]["total"], 1)
                 self.assertEqual(
                     report["results"][0]["correct"],
                     {"PASS": True, "FAIL": False, "ERROR": None}[status],
                 )
                 self.assertTrue((report_path.parent / "traces.json").is_file())
+                if status != "ERROR":
+                    metric = report["results"][0]["metrics"][0]
+                    self.assertEqual(metric["name"], "Answer Match")
+                    self.assertEqual(metric["success"], status == "PASS")
+                    self.assertTrue(metric["reason"])
                 self.assertEqual(exit_result.exception.code, code)
                 self.assertIn(f"{status}: test", output.getvalue())
                 load.assert_called_once_with(
                     level=1, top_n=1, include_attachments=False
                 )
                 self.assertEqual(factory.call_args.kwargs["model"], "test/model")
+                factory.assert_called_once()
+                client.generate.assert_awaited_once()
                 client.__aexit__.assert_awaited_once()
 
     def test_zero_top_n_fails_before_loading_tasks(self):
@@ -89,3 +99,17 @@ class EvalsCliTests(unittest.TestCase):
             main()
         self.assertEqual(exit_result.exception.code, 2)
         load.assert_not_called()
+
+    def test_invalid_concurrency_fails_before_loading_tasks(self) -> None:
+        flag: str
+        for flag in ("--concurrency", "--grading-concurrency"):
+            with (
+                self.subTest(flag=flag),
+                patch("sys.argv", ["evals", flag, "0"]),
+                patch("evals.__main__.load_tasks") as load,
+                patch("sys.stderr", new_callable=io.StringIO),
+                self.assertRaises(SystemExit) as exit_result,
+            ):
+                main()
+            self.assertEqual(exit_result.exception.code, 2)
+            load.assert_not_called()

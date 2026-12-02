@@ -12,3 +12,5 @@ data/
 .harness/
 .pytest_cache/
 .ruff_cache/
+.deepeval/
+.deepeval*

@@ -2,13 +2,42 @@
 
 from collections.abc import AsyncGenerator, Iterable
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from agent_harness.agent.agent import Agent
-from agent_harness.llm import HuggingFaceModelClient
+from agent_harness.agent.policy import AgentPolicy
+from agent_harness.agent.tool import Tool
+from agent_harness.llm import HuggingFaceModelClient, OpenAIModelClient
 from agent_harness.tools import MathTool, WebSearchTool
+from agent_harness.tools.web_search_cache import WebSearchCache
 from evals.config import ModelSettings
 
 from .prompts import GAIA_PROMPT
+
+
+def _create_model_client(
+    settings: ModelSettings,
+    max_tokens: int,
+) -> HuggingFaceModelClient | OpenAIModelClient:
+    """Select an OpenAI or Hugging Face client from the provider setting.
+
+    Args:
+        settings: Model ID, provider, and corresponding credential.
+        max_tokens: Completion token limit.
+
+    Returns:
+        A client whose lifetime is managed by the evaluation factory.
+    """
+    if settings.provider == "openai":
+        return OpenAIModelClient(
+            model=settings.model, token=settings.token, max_tokens=max_tokens
+        )
+    return HuggingFaceModelClient(
+        model=settings.model,
+        provider=settings.provider,
+        token=settings.token,
+        max_tokens=max_tokens,
+    )
 
 
 @asynccontextmanager
@@ -19,29 +48,54 @@ async def create_agent(
     tool_names: Iterable[str] = ("math", "web_search"),
     max_iterations: int = 10,
     max_tokens: int = 2048,
+    web_search_cache_path: str | Path | None = ".runs/cache/web_search.sqlite3",
 ) -> AsyncGenerator[Agent, None]:
-    """Yield an agent, closing its client when the caller exits the context."""
+    """Yield a configured agent and close its client when the caller exits.
+
+    Args:
+        settings: Hosted model settings.
+        instructions: Base instructions for the agent.
+        tool_names: Names of tools to enable.
+        max_iterations: Maximum model turns per task.
+        max_tokens: Output token limit per model request.
+        web_search_cache_path: Persistent cache location, or None to disable it.
+
+    Yields:
+        An agent with the selected tools and model client.
+
+    Raises:
+        ValueError: If execution limits or tool names are invalid.
+    """
     if type(max_iterations) is not int or max_iterations <= 0:
         raise ValueError("max_iterations must be a positive integer.")
     if type(max_tokens) is not int or max_tokens <= 0:
         raise ValueError("max_tokens must be a positive integer.")
 
-    tool_types = {"math": MathTool, "web_search": WebSearchTool}
-    names = list(dict.fromkeys(tool_names))
+    tool_types: dict[str, type[Tool]] = {"math": MathTool, "web_search": WebSearchTool}
+    names: list[str] = list(dict.fromkeys(tool_names))
+    name: str
     for name in names:
         if name not in tool_types:
             raise ValueError(f"Unknown tool: {name!r}.")
-    tools = [tool_types[name]() for name in names]
+    tools: list[Tool] = []
+    for name in names:
+        if name == "web_search":
+            cache: WebSearchCache | None = (
+                WebSearchCache(web_search_cache_path)
+                if web_search_cache_path is not None
+                else None
+            )
+            tools.append(WebSearchTool(cache=cache))
+        else:
+            tools.append(tool_types[name]())
 
-    async with HuggingFaceModelClient(
-        model=settings.model,
-        provider=settings.provider,
-        token=settings.token,
-        max_tokens=max_tokens,
-    ) as client:
+    client: HuggingFaceModelClient | OpenAIModelClient
+    async with _create_model_client(settings, max_tokens) as client:
+        policy: AgentPolicy = AgentPolicy()
         yield Agent(
             instructions=instructions,
             model_client=client,
             tools=tools,
             max_iterations=max_iterations,
+            policy=policy,
         )

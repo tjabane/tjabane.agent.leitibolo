@@ -9,6 +9,40 @@ from typing import Any
 from uuid import uuid4
 
 from .evaluator import EvalResult
+from .scoring import scoring_metadata
+
+
+def summarize_results(rows: Iterable[Mapping[str, Any]]) -> dict[str, int]:
+    """Partition results into scores, runtime errors, grading errors, or unscored.
+
+    Args:
+        rows: Serialized result records, including historical records.
+
+    Returns:
+        Exclusive outcome counts; errors retains its runtime-error meaning.
+    """
+    summary: dict[str, int] = {
+        "total": 0,
+        "correct": 0,
+        "wrong": 0,
+        "errors": 0,
+        "grading_errors": 0,
+        "unscored": 0,
+    }
+    row: Mapping[str, Any]
+    for row in rows:
+        summary["total"] += 1
+        if row.get("error") is not None:
+            summary["errors"] += 1
+        elif row.get("grading_error") is not None:
+            summary["grading_errors"] += 1
+        elif row.get("correct") is True:
+            summary["correct"] += 1
+        elif row.get("correct") is False:
+            summary["wrong"] += 1
+        else:
+            summary["unscored"] += 1
+    return summary
 
 
 def save_results(
@@ -36,6 +70,8 @@ def save_results(
                 "correct": result.correct,
                 "duration_seconds": result.duration_seconds,
                 "error": result.error,
+                "grading_error": result.grading_error,
+                "metrics": result.metrics,
                 "agent_result": asdict(run.result) if run else None,
                 "context_run_id": run.context.run_id if run else None,
             }
@@ -52,20 +88,12 @@ def save_results(
                 else None,
             }
         )
-    summary = {
-        "total": len(rows),
-        "correct": sum(row["correct"] is True for row in rows),
-        "wrong": sum(row["correct"] is False for row in rows),
-        "errors": sum(row["error"] is not None for row in rows),
-        "unscored": sum(
-            row["correct"] is None and row["error"] is None for row in rows
-        ),
-    }
+    summary: dict[str, int] = summarize_results(rows)
     report = {
         "schema_version": 1,
         "run_id": run_id,
         "created_at": created_at.isoformat(),
-        "metadata": dict(metadata or {}),
+        "metadata": {**dict(metadata or {}), "grading": scoring_metadata()},
         "summary": summary,
         "results": rows,
     }

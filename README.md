@@ -77,6 +77,23 @@ Unit tests mirror the modules they exercise: `src/agent_harness/` maps to
 `tests/unit/agent_harness/`, and `evals/` maps to `tests/unit/evals/`.
 Use `-t .` for discovery so test packages are imported under `tests.unit`.
 
+## OpenAI models
+
+`OpenAIModelClient` implements the same async `ModelClient` interface using the
+OpenAI Chat Completions API. Export `OPENAI_API_KEY`, then import the client from
+`agent_harness.llm` and construct `OpenAIModelClient(model="gpt-5")`. Use it as an
+async context manager to close HTTP connections after the run.
+
+The client supports conversation history, function calls, refusals, completion
+limits, and strict JSON schemas through `ModelRequest.response_schema`. SDK
+retries handle transient errors; cancellation propagates. Its `max_tokens`
+setting maps to `max_completion_tokens`, which includes reasoning tokens.
+
+For evaluation agents, set `MODEL_PROVIDER=openai` and `MODEL_NAME=gpt-5-mini`
+(or another OpenAI model ID). Use `--max-tokens 8192` to allow room for reasoning
+and final output. Hugging Face agents continue to use their existing provider
+configuration and `HF_TOKEN`.
+
 ## Web search tool
 
 `WebSearchTool` implements `web_search` using the Tavily Search API. Export
@@ -89,6 +106,10 @@ agent = Agent("Search the web when needed.", client, tools=[WebSearchTool()])
 ```
 
 The tool returns JSON containing source titles, URLs, and relevant snippets.
+Evaluation runs now reuse successful searches for 24 hours through a persistent
+SQLite cache at `.runs/cache/web_search.sqlite3`. Directly constructed tools can
+opt in using `WebSearchTool(cache=WebSearchCache(path))`, importing both classes
+from `agent_harness.tools`. See the evaluation guide for cache configuration.
 Search failures are raised for the agent to wrap in `Err` tool results. The
 GAIA eval factory enables both web search and the math calculator by default.
 
@@ -165,10 +186,20 @@ Windows reporting failure):
 uv run --env-file .env python -X utf8 -m evals --model google/gemma-4-31B-it --level 1 --top-n 10 --exclude-attachments --max-iterations 10 --max-tokens 2048
 ```
 
+## Parallel evaluations
+
+Evaluations support `--concurrency N` (default: 1) to run independent tasks with
+separate worker clients. Completed executions are checkpointed before grading,
+and final reports retain input order. See the
+[evaluation guide](evals/README.md#evaluating-a-dataset) for concurrency, grading,
+and interruption behavior.
+
 ## Layout
 
 - `src/agent_harness/agent/`: agent, context, events, and message types.
-- `src/agent_harness/llm/`: LLM client and request/response types.
+- `src/agent_harness/llm/clients/`: model interface and provider implementations
+  (`model_client.py`, `hugging_face_client.py`, and `openai_client.py`).
+- `src/agent_harness/llm/types.py`: shared model request/response types.
 - `src/agent_harness/agent/tool.py`: tool definitions and execution contract.
 - `src/agent_harness/tools/web_search.py`: Tavily web search tool implementation.
 - `src/agent_harness/tools/math.py`: arithmetic calculator tool implementation.
@@ -178,6 +209,30 @@ uv run --env-file .env python -X utf8 -m evals --model google/gemma-4-31B-it --l
 - `tests/`: unit and integration tests.
 - `data/gaia/`: local dataset and attachments; ignored by Git.
 - `.runs/gaia/`: local predictions, traces, scores, and reports; ignored by Git.
+
+The agent accepts an optional `policy=AgentPolicy()` in its constructor. Its
+`amend_instructions` method is called once during construction; the default policy
+appends the total model-turn budget, including the final answer, and asks the
+model to verify evidence, source requirements, calculations, units, rounding,
+and answer scope against the question before submitting. The amended instructions are
+sent each turn, without a countdown. On the final allowed model turn, the policy
+appends a reminder to return the best supported answer from available evidence
+and state any evidence limitations. Tools remain available
+through the final allowed iteration; reaching the limit without an answer returns
+an error. Historical baselines above included additional per-turn instructions
+and a forced final-answer turn, since removed.
+
+The agent returns completed responses directly. The experimental separate LLM
+verifier was removed after it accepted incorrect answers and blocked usable ones.
+The [decision and experiment notes](tmp/answer-verification-workflow.md) retain
+the evidence and limitations. Offline evaluation still measures returned answers.
+
+Evaluations use DeepEval with a versioned GAIA-compatible deterministic scorer
+and optional G-Eval semantic review (`--judge-model`). Reports record separate
+runtime and grading errors, policy versions, scores, reasons, and traces.
+`python -m evals.regrade PATH_TO_SAVED_RUN` creates a new offline regrade without
+overwriting historical outputs or making model requests. Historical baselines
+above used earlier scoring policies.
 
 See [the evaluation guide](evals/README.md) for setup and options. To run Gemma
 on the first ten Level 1 questions without attachments:

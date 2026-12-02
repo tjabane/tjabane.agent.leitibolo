@@ -57,7 +57,9 @@ def tool_call(call_id: str, arguments: str) -> dict:
 
 class HuggingFaceModelClientTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:
-        sdk_patch = patch("agent_harness.llm.hugging_face.AsyncInferenceClient")
+        sdk_patch = patch(
+            "agent_harness.llm.clients.hugging_face_client.AsyncInferenceClient"
+        )
         self.constructor = sdk_patch.start()
         self.addCleanup(sdk_patch.stop)
         self.sdk = AsyncMock(spec=AsyncInferenceClient)
@@ -266,7 +268,9 @@ class HuggingFaceModelClientTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_temporary_failure_retries_same_request_then_succeeds(self) -> None:
         self.sdk.chat_completion.side_effect = [TimeoutError("Timed out"), completion()]
-        with patch("agent_harness.llm.hugging_face.asyncio.sleep") as sleep:
+        with patch(
+            "agent_harness.llm.clients.hugging_face_client.asyncio.sleep"
+        ) as sleep:
             result = await self.client.generate(self.request)
 
         self.assertIsInstance(result, Ok)
@@ -279,7 +283,9 @@ class HuggingFaceModelClientTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_retry_exhaustion_returns_error(self) -> None:
         self.sdk.chat_completion.side_effect = TimeoutError("Timed out")
-        with patch("agent_harness.llm.hugging_face.asyncio.sleep") as sleep:
+        with patch(
+            "agent_harness.llm.clients.hugging_face_client.asyncio.sleep"
+        ) as sleep:
             result = await self.client.generate(self.request)
 
         self.assertEqual(result, Err("TimeoutError: Timed out"))
@@ -294,7 +300,9 @@ class HuggingFaceModelClientTests(unittest.IsolatedAsyncioTestCase):
                 self.sdk.chat_completion.side_effect = HfHubHTTPError(
                     "Request failed", response=response
                 )
-                with patch("agent_harness.llm.hugging_face.asyncio.sleep") as sleep:
+                with patch(
+                    "agent_harness.llm.clients.hugging_face_client.asyncio.sleep"
+                ) as sleep:
                     result = await self.client.generate(self.request)
                 self.assertIsInstance(result, Err)
                 if status in (408, 429, 500, 502, 503, 504):
@@ -307,7 +315,9 @@ class HuggingFaceModelClientTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_cancellation_propagates_without_retry(self) -> None:
         self.sdk.chat_completion.side_effect = asyncio.CancelledError()
-        with patch("agent_harness.llm.hugging_face.asyncio.sleep") as sleep:
+        with patch(
+            "agent_harness.llm.clients.hugging_face_client.asyncio.sleep"
+        ) as sleep:
             with self.assertRaises(asyncio.CancelledError):
                 await self.client.generate(self.request)
         self.sdk.chat_completion.assert_awaited_once()
@@ -315,7 +325,9 @@ class HuggingFaceModelClientTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_missing_credentials_fail_without_retry(self) -> None:
         self.sdk.chat_completion.side_effect = LocalTokenNotFoundError("Token required")
-        with patch("agent_harness.llm.hugging_face.asyncio.sleep") as sleep:
+        with patch(
+            "agent_harness.llm.clients.hugging_face_client.asyncio.sleep"
+        ) as sleep:
             result = await self.client.generate(self.request)
         self.assertEqual(result, Err("LocalTokenNotFoundError: Token required"))
         self.sdk.chat_completion.assert_awaited_once()
@@ -328,7 +340,9 @@ class HuggingFaceModelClientTests(unittest.IsolatedAsyncioTestCase):
         self.sdk.chat_completion.side_effect = HfHubHTTPError(
             "Rate limited", response=response
         )
-        with patch("agent_harness.llm.hugging_face.asyncio.sleep") as sleep:
+        with patch(
+            "agent_harness.llm.clients.hugging_face_client.asyncio.sleep"
+        ) as sleep:
             result = await self.client.generate(self.request)
         self.assertIsInstance(result, Err)
         self.sdk.chat_completion.assert_awaited_once()
@@ -341,7 +355,9 @@ class HuggingFaceModelClientTests(unittest.IsolatedAsyncioTestCase):
             HfHubHTTPError("Unavailable", response=response),
             completion(),
         ]
-        with patch("agent_harness.llm.hugging_face.asyncio.sleep") as sleep:
+        with patch(
+            "agent_harness.llm.clients.hugging_face_client.asyncio.sleep"
+        ) as sleep:
             result = await self.client.generate(self.request)
         self.assertIsInstance(result, Ok)
         sleep.assert_awaited_once()

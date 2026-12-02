@@ -1,9 +1,11 @@
 """Model-to-tool execution loop."""
 
+import asyncio
 from dataclasses import dataclass
 
 from agent_harness.agent.context import Context
 from agent_harness.agent.messages import ModelMessage, ToolCall, ToolResult, UserMessage
+from agent_harness.agent.policy import AgentPolicy
 from agent_harness.agent.tool import Tool
 from agent_harness.library.result import Err, Ok, Result
 from agent_harness.llm import ModelClient, ModelRequest, StopReason
@@ -23,8 +25,22 @@ class Agent:
         model_client: ModelClient,
         tools: list[Tool],
         max_iterations: int = 10,
+        *,
+        policy: AgentPolicy | None = None,
     ) -> None:
-        self.instructions: str = instructions
+        """Configure the agent and apply its instruction policy once.
+
+        Args:
+            instructions: Base instructions for each task.
+            model_client: Client used to generate model responses.
+            tools: Tools available throughout the execution loop.
+            max_iterations: Maximum model turns per task.
+            policy: Instruction policy; defaults to communicating the turn budget.
+        """
+        self.policy: AgentPolicy = policy if policy is not None else AgentPolicy()
+        self.instructions: str = self.policy.amend_instructions(
+            instructions=instructions, max_iterations=max_iterations
+        )
         self.model_client: ModelClient = model_client
         self.tools: list[Tool] = tools
         self.max_iterations: int = max_iterations
@@ -32,29 +48,16 @@ class Agent:
     async def run(self, query: str) -> AgentResult:
         context: Context = Context()
         context.add_event(message=UserMessage(content=query))
+        iteration: int
         for iteration in range(self.max_iterations):
-            remaining = self.max_iterations - iteration
-            final_turn = bool(self.tools) and remaining == 1
-            instructions = self.instructions
-            if self.tools:
-                instructions += (
-                    f"\n\nYou have {remaining} model turns remaining, "
-                    "including this one. "
-                    "Use tool results already available. Avoid repeating successful "
-                    "calculations or searches unless new evidence requires it. "
-                    "Once you have enough information, return the final answer "
-                    "in the user's requested units and format."
-                )
-            if final_turn:
-                instructions += (
-                    "\nThis is your final turn. Tools are disabled. Return your best "
-                    "supported final answer now; if evidence is insufficient, say so."
-                )
-            request = ModelRequest(
+            instructions: str = self.instructions
+            if iteration == self.max_iterations - 1:
+                instructions = self.policy.final_turn_instructions(self.instructions)
+            request: ModelRequest = ModelRequest(
                 instructions=instructions,
                 messages=[event.message for event in context.events],
-                tools=[] if final_turn else [tool.definition for tool in self.tools],
-                tool_choice="none" if final_turn else "auto",
+                tools=[tool.definition for tool in self.tools],
+                tool_choice="auto",
             )
             model_result: Result[ModelResponse, str] = await self.model_client.generate(
                 request
@@ -64,6 +67,7 @@ class Agent:
 
             response: ModelResponse = model_result.value
             if response.stop_reason in (StopReason.COMPLETED, StopReason.STOP_SEQUENCE):
+                message: ModelMessage | ToolCall
                 for message in response.messages:
                     if isinstance(message, ModelMessage):
                         context.add_event(message)
@@ -71,11 +75,6 @@ class Agent:
                             result=Ok(value=message.content), context=context
                         )
             elif response.stop_reason == StopReason.TOOL_CALL:
-                if final_turn:
-                    return AgentResult(
-                        result=Err("Max iterations reached without a final result."),
-                        context=context,
-                    )
                 tool_calls: list[ToolCall] = [
                     message
                     for message in response.messages
@@ -108,7 +107,16 @@ class Agent:
                 tool: Tool | None = tools_by_name.get(tool_call.name)
                 if tool is None:
                     raise ValueError(f"Unknown tool: {tool_call.name}")
-                content: str = tool.execute(**tool_call.arguments)
+                execution: asyncio.Task[str] = asyncio.create_task(
+                    asyncio.to_thread(tool.execute, **tool_call.arguments)
+                )
+                try:
+                    content: str = await asyncio.shield(execution)
+                except asyncio.CancelledError:
+                    # Threads cannot be cancelled. Finish this bounded tool call
+                    # before the worker closes, then preserve cancellation.
+                    await asyncio.gather(execution, return_exceptions=True)
+                    raise
                 tool_result: ToolResult = ToolResult(
                     call_id=tool_call.call_id, outcome=Ok(value=content)
                 )

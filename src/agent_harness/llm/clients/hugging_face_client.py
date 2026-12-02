@@ -14,8 +14,8 @@ from huggingface_hub.errors import LocalTokenNotFoundError
 from agent_harness.agent.messages import ModelMessage, ToolCall, ToolResult, UserMessage
 from agent_harness.library.result import Err, Ok, Result
 
-from .client import ModelClient
-from .types import ModelRequest, ModelResponse, StopReason
+from ..types import ModelRequest, ModelResponse, StopReason
+from .model_client import ModelClient
 
 _STOP_REASONS = {
     "stop": StopReason.COMPLETED,

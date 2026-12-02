@@ -15,8 +15,12 @@ class ModelSettings:
         model = os.environ.get("MODEL_NAME", "").strip() or default_model
         if not model:
             raise ValueError("Set MODEL_NAME to a hosted Hugging Face chat model ID.")
+        provider: str = os.environ.get("MODEL_PROVIDER", "auto").strip() or "auto"
         return cls(
             model=model,
-            provider=os.environ.get("MODEL_PROVIDER", "auto").strip() or "auto",
-            token=os.environ.get("HF_TOKEN") or None,
+            provider=provider,
+            token=os.environ.get(
+                "OPENAI_API_KEY" if provider == "openai" else "HF_TOKEN"
+            )
+            or None,
         )
