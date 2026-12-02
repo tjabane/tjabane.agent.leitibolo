@@ -5,17 +5,24 @@ import json
 import unittest
 from datetime import UTC, datetime, timedelta
 from email.utils import format_datetime
+from typing import Any
 from unittest.mock import AsyncMock, Mock, patch
 
 from huggingface_hub import AsyncInferenceClient, ChatCompletionOutput
 from huggingface_hub.errors import HfHubHTTPError, LocalTokenNotFoundError
 
 from agent_harness.agent.agent import Agent
-from agent_harness.agent.messages import ModelMessage, ToolCall, ToolResult, UserMessage
+from agent_harness.agent.messages import (
+    ModelMessage,
+    ToolCall,
+    ToolResult,
+    UserMessage,
+)
 from agent_harness.agent.tool import Tool, ToolDefinition
 from agent_harness.library.result import Err, Ok
 from agent_harness.llm import (
     HuggingFaceModelClient,
+    ImageRequest,
     ModelRequest,
     ModelResponse,
     StopReason,
@@ -56,6 +63,62 @@ def tool_call(call_id: str, arguments: str) -> dict:
 
 
 class HuggingFaceModelClientTests(unittest.IsolatedAsyncioTestCase):
+    async def test_read_image_sends_image_and_returns_description(self) -> None:
+        request: ImageRequest = ImageRequest(
+            b"image bytes", "image/jpeg", "Describe the chart."
+        )
+        result: Ok[str] | Err[str] = await self.client.read_image(request)
+        self.assertEqual(result, Ok("4"))
+        options: dict[str, Any] = self.sdk.chat_completion.call_args.kwargs
+        self.assertEqual(len(options["messages"]), 1)
+        self.assertEqual(
+            options["messages"][-1],
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": "Describe the chart."},
+                    {
+                        "type": "image_url",
+                        "image_url": {"url": "data:image/jpeg;base64,aW1hZ2UgYnl0ZXM="},
+                    },
+                ],
+            },
+        )
+        self.assertEqual(options["tool_choice"], "none")
+        self.assertIsNone(options["tools"])
+
+    async def test_read_image_rejects_empty_or_incomplete_responses(self) -> None:
+        response: ChatCompletionOutput
+        for response in (
+            completion(content=None),
+            completion(content=" "),
+            completion(reason="length", content="partial"),
+            completion(reason="refusal"),
+        ):
+            with self.subTest(response=response):
+                self.sdk.chat_completion.return_value = response
+                result: Ok[str] | Err[str] = await self.client.read_image(
+                    ImageRequest(b"x")
+                )
+                self.assertIsInstance(result, Err)
+
+    async def test_read_image_reuses_retries_and_preserves_cancellation(self) -> None:
+        self.sdk.chat_completion.side_effect = [OSError("temporary"), completion()]
+        sleep: AsyncMock
+        with patch(
+            "agent_harness.llm.clients.hugging_face_client.asyncio.sleep",
+            new_callable=AsyncMock,
+        ) as sleep:
+            result: Ok[str] | Err[str] = await self.client.read_image(
+                ImageRequest(b"x")
+            )
+            self.assertEqual(result, Ok("4"))
+            sleep.assert_awaited_once()
+        self.assertEqual(self.sdk.chat_completion.await_count, 2)
+        self.sdk.chat_completion.side_effect = asyncio.CancelledError()
+        with self.assertRaises(asyncio.CancelledError):
+            await self.client.read_image(ImageRequest(b"x"))
+
     def setUp(self) -> None:
         sdk_patch = patch(
             "agent_harness.llm.clients.hugging_face_client.AsyncInferenceClient"

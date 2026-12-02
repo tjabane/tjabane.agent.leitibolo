@@ -94,6 +94,41 @@ For evaluation agents, set `MODEL_PROVIDER=openai` and `MODEL_NAME=gpt-5-mini`
 and final output. Hugging Face agents continue to use their existing provider
 configuration and `HF_TOKEN`.
 
+## File reading
+
+`FileReaderTool` supports `.txt`, `.docx`, `.xlsx`, and `.pptx` files.
+Plain-text files preserve spaces, tabs, blank lines, and original line endings.
+Text must be UTF-8 (with or without a BOM), or UTF-16/32 with a BOM.
+PowerPoint output groups text and tables under `Slide: 1`, `Slide: 2`, and so on,
+including empty slides and text inside grouped shapes. Shapes follow stored
+presentation order, and table columns are separated by tabs. PowerPoint images,
+speaker notes, and legacy `.ppt` files are not extracted.
+
+## Image reading
+
+`ModelClient.read_image(ImageRequest(...))` describes an image through
+the configured model. Both `OpenAIModelClient` and `HuggingFaceModelClient`
+support image input; choose a model and provider that accept images. Image
+requests contain bytes, a MIME type, and a prompt, separate from conversation
+messages. `UserMessage` remains text-only.
+
+`ImageReaderTool` accepts a caller-owned `ModelClient`, reads local images,
+and converts Pillow-supported formats to PNG before requesting a description.
+Animated and multipage images use the first frame/page. It can use a separate
+vision model from the main agent, and tests can inject a fake `ModelClient`.
+
+```python
+from agent_harness.llm import OpenAIModelClient
+from agent_harness.tools import ImageReaderTool
+
+async with OpenAIModelClient(model="gpt-5") as vision_client:
+    tool: ImageReaderTool = ImageReaderTool(model_client=vision_client)
+    description: str = await tool.execute(file_path="image.jpg")
+```
+
+The caller manages the client's lifetime. The agent awaits asynchronous tools
+on its event loop and continues running synchronous tools on worker threads.
+
 ## Web search tool
 
 `WebSearchTool` implements `web_search` using the Tavily Search API. Export

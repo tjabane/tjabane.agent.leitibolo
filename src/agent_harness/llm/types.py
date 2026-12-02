@@ -1,11 +1,31 @@
 """Provider-independent model client request and response contracts."""
 
+import base64
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Literal
 
 from agent_harness.agent.messages import Message, ModelMessage, ToolCall
 from agent_harness.agent.tool import ToolDefinition
+
+
+@dataclass(frozen=True)
+class ImageRequest:
+    """An isolated image description request without conversation history."""
+
+    data: bytes
+    media_type: str = "image/png"
+    prompt: str = "Describe this image in detail, including visible text."
+
+    @property
+    def data_url(self) -> str:
+        """Encode the image for transport.
+
+        Returns:
+            The image bytes as a base64 data URL.
+        """
+        encoded: str = base64.b64encode(self.data).decode("ascii")
+        return f"data:{self.media_type};base64,{encoded}"
 
 
 @dataclass

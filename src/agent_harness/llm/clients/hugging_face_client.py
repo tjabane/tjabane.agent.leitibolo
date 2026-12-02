@@ -6,7 +6,7 @@ import random
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from types import TracebackType
-from typing import Any
+from typing import Any, Literal
 
 from huggingface_hub import AsyncInferenceClient, ChatCompletionOutput
 from huggingface_hub.errors import LocalTokenNotFoundError
@@ -14,8 +14,8 @@ from huggingface_hub.errors import LocalTokenNotFoundError
 from agent_harness.agent.messages import ModelMessage, ToolCall, ToolResult, UserMessage
 from agent_harness.library.result import Err, Ok, Result
 
-from ..types import ModelRequest, ModelResponse, StopReason
-from .model_client import ModelClient
+from ..types import ImageRequest, ModelRequest, ModelResponse, StopReason
+from .model_client import ModelClient, image_description
 
 _STOP_REASONS = {
     "stop": StopReason.COMPLETED,
@@ -74,8 +74,8 @@ class HuggingFaceModelClient(ModelClient):
 
     async def generate(self, request: ModelRequest) -> Result[ModelResponse, str]:
         try:
-            messages = _serialize_messages(request)
-            tools = [
+            messages: list[dict[str, Any]] = _serialize_messages(request)
+            tools: list[dict[str, Any]] = [
                 {
                     "type": "function",
                     "function": {
@@ -89,12 +89,51 @@ class HuggingFaceModelClient(ModelClient):
         except Exception as error:
             return Err(f"{type(error).__name__}: {error}")
 
+        return await self._generate(messages, tools, request.tool_choice)
+
+    async def read_image(self, request: ImageRequest) -> Result[str, str]:
+        """Describe an image independently of the agent conversation.
+
+        Args:
+            request: Image bytes, MIME type, and description instructions.
+
+        Returns:
+            Description text or a provider/response error.
+        """
+        messages: list[dict[str, Any]] = [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": request.prompt},
+                    {"type": "image_url", "image_url": {"url": request.data_url}},
+                ],
+            }
+        ]
+        return image_description(await self._generate(messages, [], "none"))
+
+    async def _generate(
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]],
+        tool_choice: Literal["auto", "none"],
+    ) -> Result[ModelResponse, str]:
+        """Send a chat request with the configured timeout and retry policy.
+
+        Args:
+            messages: Provider-specific chat messages.
+            tools: Optional tool definitions.
+            tool_choice: Whether tool calls are allowed.
+
+        Returns:
+            A normalized response or a request/validation error.
+        """
+        attempt: int
         for attempt in range(self._max_retries + 1):
             try:
-                options = (
-                    {"tool_choice": "none"} if request.tool_choice == "none" else {}
+                options: dict[str, Any] = (
+                    {"tool_choice": "none"} if tool_choice == "none" else {}
                 )
-                response = await self._client.chat_completion(
+                response: ChatCompletionOutput = await self._client.chat_completion(
                     messages=messages,
                     tools=tools or None,
                     max_tokens=self._max_tokens,
@@ -103,7 +142,7 @@ class HuggingFaceModelClient(ModelClient):
             except Exception as error:
                 if attempt == self._max_retries or not _is_retryable(error):
                     return Err(f"{type(error).__name__}: {error}")
-                delay = self._retry_wait(error, attempt)
+                delay: float | None = self._retry_wait(error, attempt)
                 if delay is None:
                     return Err(f"{type(error).__name__}: {error}")
                 await asyncio.sleep(delay)

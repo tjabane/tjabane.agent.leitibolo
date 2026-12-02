@@ -1,4 +1,5 @@
 from abc import ABC, abstractmethod
+from collections.abc import Awaitable
 from dataclasses import dataclass
 from typing import Any
 
@@ -13,14 +14,14 @@ class ToolDefinition:
 class Tool(ABC):
     @property
     @abstractmethod
-    def definition(self) -> ToolDefinition:
-        ...
+    def definition(self) -> ToolDefinition: ...
 
     @abstractmethod
-    def execute(self, **kwargs: Any) -> str:
-        """Execute synchronous work, called by the agent on a worker thread.
+    def execute(self, **kwargs: Any) -> str | Awaitable[str]:
+        """Execute work or return a coroutine for asynchronous work.
 
-        Implementations must support execution outside the event-loop thread.
+        Synchronous implementations run outside the event-loop thread.
+        Returned coroutines are awaited on the agent's event loop.
         Blocking I/O should have a finite timeout because an executing thread
         cannot be forcibly cancelled.
 
@@ -28,6 +29,6 @@ class Tool(ABC):
             **kwargs: Arguments supplied by the model for this tool call.
 
         Returns:
-            Tool output to append to the conversation.
+            Tool output or an awaitable producing output for the conversation.
         """
         ...

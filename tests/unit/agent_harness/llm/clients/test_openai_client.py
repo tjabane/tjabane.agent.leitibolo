@@ -9,10 +9,21 @@ from unittest.mock import AsyncMock, Mock, patch
 
 from openai.types.chat import ChatCompletion
 
-from agent_harness.agent.messages import ModelMessage, ToolCall, ToolResult, UserMessage
+from agent_harness.agent.messages import (
+    ModelMessage,
+    ToolCall,
+    ToolResult,
+    UserMessage,
+)
 from agent_harness.agent.tool import ToolDefinition
 from agent_harness.library.result import Err, Ok, Result
-from agent_harness.llm import ModelRequest, ModelResponse, OpenAIModelClient, StopReason
+from agent_harness.llm import (
+    ImageRequest,
+    ModelRequest,
+    ModelResponse,
+    OpenAIModelClient,
+    StopReason,
+)
 
 
 def completion(
@@ -57,6 +68,53 @@ def completion(
 
 class OpenAIModelClientTests(unittest.IsolatedAsyncioTestCase):
     """Test request options, response boundaries, and resource cleanup."""
+
+    async def test_read_image_sends_image_and_returns_description(self) -> None:
+        request: ImageRequest = ImageRequest(
+            b"image bytes", "image/jpeg", "Describe the chart."
+        )
+        result: Result[str, str] = await self.client.read_image(request)
+        self.assertEqual(result, Ok("4"))
+        options: dict[str, Any] = self.sdk.chat.completions.create.call_args.kwargs
+        self.assertEqual(len(options["messages"]), 1)
+        self.assertEqual(options["model"], "gpt-5")
+        self.assertEqual(
+            options["messages"][-1],
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": "Describe the chart."},
+                    {
+                        "type": "image_url",
+                        "image_url": {"url": "data:image/jpeg;base64,aW1hZ2UgYnl0ZXM="},
+                    },
+                ],
+            },
+        )
+        self.assertNotIn("tools", options)
+
+    async def test_read_image_rejects_empty_or_incomplete_responses(self) -> None:
+        response: ChatCompletion
+        for response in (
+            completion(content=None),
+            completion(content=" "),
+            completion(reason="length", content="partial"),
+            completion(refusal="Cannot describe"),
+        ):
+            with self.subTest(response=response):
+                self.sdk.chat.completions.create.return_value = response
+                result: Result[str, str] = await self.client.read_image(
+                    ImageRequest(b"x")
+                )
+                self.assertIsInstance(result, Err)
+
+    async def test_read_image_preserves_cancellation_and_sanitizes_errors(self) -> None:
+        self.sdk.chat.completions.create.side_effect = RuntimeError("private body")
+        result: Result[str, str] = await self.client.read_image(ImageRequest(b"x"))
+        self.assertEqual(result, Err("OpenAI request failed: RuntimeError."))
+        self.sdk.chat.completions.create.side_effect = asyncio.CancelledError()
+        with self.assertRaises(asyncio.CancelledError):
+            await self.client.read_image(ImageRequest(b"x"))
 
     def setUp(self) -> None:
         sdk_patch: Any = patch("agent_harness.llm.clients.openai_client.AsyncOpenAI")

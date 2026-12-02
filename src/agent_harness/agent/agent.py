@@ -1,6 +1,8 @@
 """Model-to-tool execution loop."""
 
 import asyncio
+import inspect
+from collections.abc import Awaitable
 from dataclasses import dataclass
 
 from agent_harness.agent.context import Context
@@ -107,16 +109,21 @@ class Agent:
                 tool: Tool | None = tools_by_name.get(tool_call.name)
                 if tool is None:
                     raise ValueError(f"Unknown tool: {tool_call.name}")
-                execution: asyncio.Task[str] = asyncio.create_task(
-                    asyncio.to_thread(tool.execute, **tool_call.arguments)
-                )
-                try:
-                    content: str = await asyncio.shield(execution)
-                except asyncio.CancelledError:
-                    # Threads cannot be cancelled. Finish this bounded tool call
-                    # before the worker closes, then preserve cancellation.
-                    await asyncio.gather(execution, return_exceptions=True)
-                    raise
+                output: str | Awaitable[str]
+                if inspect.iscoroutinefunction(tool.execute):
+                    output = tool.execute(**tool_call.arguments)
+                else:
+                    execution: asyncio.Task[str | Awaitable[str]] = asyncio.create_task(
+                        asyncio.to_thread(tool.execute, **tool_call.arguments)
+                    )
+                    try:
+                        output = await asyncio.shield(execution)
+                    except asyncio.CancelledError:
+                        # Threads cannot be cancelled. Finish this bounded tool call
+                        # before the worker closes, then preserve cancellation.
+                        await asyncio.gather(execution, return_exceptions=True)
+                        raise
+                content: str = await output if inspect.isawaitable(output) else output
                 tool_result: ToolResult = ToolResult(
                     call_id=tool_call.call_id, outcome=Ok(value=content)
                 )
