@@ -2,6 +2,8 @@
 
 import asyncio
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import AsyncMock, patch
 
 from evals.evaluator import evaluate, evaluate_task, extract_final_answer, score_answer
@@ -11,7 +13,8 @@ from evals.metrics import AnswerMatchMetric
 from agent_harness.agent.agent import Agent
 from agent_harness.agent.messages import ModelMessage, ToolCall, UserMessage
 from agent_harness.library.result import Err, Ok
-from agent_harness.llm import ModelClient, ModelResponse, StopReason
+from agent_harness.llm import ModelClient, ModelRequest, ModelResponse, StopReason
+from agent_harness.tools import FileReaderTool
 
 
 def task(**changes) -> GaiaTask:
@@ -28,6 +31,29 @@ def task(**changes) -> GaiaTask:
 
 
 class EvaluatorTests(unittest.IsolatedAsyncioTestCase):
+    async def test_local_attachment_path_is_sent_without_reference_or_solution(
+        self,
+    ) -> None:
+        directory: str
+        with TemporaryDirectory() as directory:
+            attachment: Path = Path(directory) / "document.docx"
+            attachment.touch()
+            self.agent.tools.append(FileReaderTool())
+            self.client.generate.return_value = Ok(
+                ModelResponse(StopReason.COMPLETED, [ModelMessage("4")])
+            )
+
+            await evaluate_task(
+                task(file_name=attachment.name, file_path=str(attachment)), self.agent
+            )
+
+            request: ModelRequest = self.client.generate.await_args.args[0]
+            message: UserMessage = request.messages[0]
+            self.assertIn(attachment.name, message.content)
+            self.assertIn("file_reader", message.content)
+            self.assertNotIn("private solution", message.content)
+            self.assertNotIn("Final answer", message.content)
+
     async def test_scores_extracted_answer_and_preserves_raw_response(self):
         response = "Adding the two numbers gives four.\nFINAL ANSWER: **4**"
         self.client.generate.return_value = Ok(
