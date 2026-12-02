@@ -94,6 +94,16 @@ For evaluation agents, set `MODEL_PROVIDER=openai` and `MODEL_NAME=gpt-5-mini`
 and final output. Hugging Face agents continue to use their existing provider
 configuration and `HF_TOKEN`.
 
+## File reading
+
+`FileReaderTool` supports `.txt`, `.docx`, `.xlsx`, and `.pptx` files.
+Plain-text files preserve spaces, tabs, blank lines, and original line endings.
+Text must be UTF-8 (with or without a BOM), or UTF-16/32 with a BOM.
+PowerPoint output groups text and tables under `Slide: 1`, `Slide: 2`, and so on,
+including empty slides and text inside grouped shapes. Shapes follow stored
+presentation order, and table columns are separated by tabs. PowerPoint images,
+speaker notes, and legacy `.ppt` files are not extracted.
+
 ## Image reading
 
 `ModelClient.read_image(ImageRequest(...))` describes an image through

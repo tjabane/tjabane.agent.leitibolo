@@ -1,5 +1,7 @@
 """File-reading tools for agent attachments."""
 
+from codecs import BOM_UTF16_BE, BOM_UTF16_LE, BOM_UTF32_BE, BOM_UTF32_LE
+from collections.abc import Iterable, Iterator
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
@@ -11,6 +13,14 @@ from openpyxl import load_workbook
 from openpyxl.workbook.workbook import Workbook
 from openpyxl.worksheet._read_only import ReadOnlyWorksheet
 from openpyxl.worksheet.worksheet import Worksheet
+from pptx import Presentation
+from pptx.presentation import Presentation as PresentationObject
+from pptx.shapes.autoshape import Shape
+from pptx.shapes.base import BaseShape
+from pptx.shapes.graphfrm import GraphicFrame
+from pptx.shapes.group import GroupShape
+from pptx.slide import Slide
+from pptx.table import _Cell, _Row
 
 from agent_harness.agent.tool import Tool, ToolDefinition
 
@@ -20,6 +30,7 @@ class OfficeDocumentType(StrEnum):
 
     WORD = ".docx"
     EXCEL = ".xlsx"
+    POWERPOINT = ".pptx"
 
 
 class FileReaderTool(Tool):
@@ -28,8 +39,10 @@ class FileReaderTool(Tool):
         return ToolDefinition(
             name="file_reader",
             description=(
-                "Read a Word or Excel file. Returns Word paragraphs and tables, "
-                "or Excel sheet values and cell fill colors with coordinates."
+                "Read .txt, .docx, .xlsx, or .pptx files. Preserves plain-text "
+                "whitespace and line endings. Returns Word paragraphs and tables, "
+                "Excel sheet values and cell fill colors with coordinates, or "
+                "PowerPoint text and tables grouped by numbered slides."
             ),
             parameters={
                 "type": "object",
@@ -46,10 +59,10 @@ class FileReaderTool(Tool):
         )
 
     def execute(self, **kwargs: Any) -> str:
-        """Read a supported Office document.
+        """Read a plain-text file or supported Office document.
 
         Args:
-            **kwargs: Tool arguments containing the Office document's file_path.
+            **kwargs: Tool arguments containing the document's file_path.
 
         Returns:
             The file contents as text.
@@ -69,23 +82,116 @@ class FileReaderTool(Tool):
             raise FileNotFoundError(f"File not found: {path}")
         try:
             extension: str = path.suffix.lower()
-            if extension == OfficeDocumentType.WORD:
-                document: DocumentObject = Document(docx=file_path)
-                return "\n".join(
-                    block.text
-                    if isinstance(block, Paragraph)
-                    else "\n".join(
-                        "\t".join(cell.text for cell in row.cells) for row in block.rows
-                    )
-                    for block in document.iter_inner_content()
-                )
-            elif extension == OfficeDocumentType.EXCEL:
-                return self.read_excel(file_path)
-            else:
-                raise ValueError(f"Unsupported file type: {extension}")
+            match extension:
+                case OfficeDocumentType.WORD:
+                    return self.read_word(file_path)
+                case OfficeDocumentType.EXCEL:
+                    return self.read_excel(file_path)
+                case OfficeDocumentType.POWERPOINT:
+                    return self.read_powerpoint(file_path)
+                case ".txt":
+                    return self.read_text(file_path)
+                case _:
+                    raise ValueError(f"Unsupported file type: {extension}")
 
         except Exception as error:
             raise ValueError(f"Failed to read file {path}: {error}") from error
+
+    @staticmethod
+    def read_word(file_path: str) -> str:
+        """Read Word paragraphs and tables in document order.
+
+        Args:
+            file_path: Path to the .docx file.
+
+        Returns:
+            Paragraph text and tab-separated table rows in document order.
+
+        Raises:
+            OSError: If the document cannot be read.
+            ValueError: If the file is not a valid Word document.
+        """
+        document: DocumentObject = Document(docx=file_path)
+        return "\n".join(
+            block.text
+            if isinstance(block, Paragraph)
+            else "\n".join(
+                "\t".join(cell.text for cell in row.cells) for row in block.rows
+            )
+            for block in document.iter_inner_content()
+        )
+
+    @staticmethod
+    def read_text(file_path: str) -> str:
+        """Read Unicode text without changing spaces, tabs, or line endings.
+
+        Args:
+            file_path: Path to a UTF-8 text file, or UTF-16/32 file with a BOM.
+
+        Returns:
+            Original text with any Unicode byte-order mark removed.
+
+        Raises:
+            OSError: If the file cannot be read.
+            UnicodeDecodeError: If its contents cannot be decoded.
+        """
+        data: bytes = Path(file_path).read_bytes()
+        encoding: str = "utf-8-sig"
+        if data.startswith((BOM_UTF32_LE, BOM_UTF32_BE)):
+            encoding = "utf-32"
+        elif data.startswith((BOM_UTF16_LE, BOM_UTF16_BE)):
+            encoding = "utf-16"
+        return data.decode(encoding)
+
+    @staticmethod
+    def read_powerpoint(file_path: str) -> str:
+        """Read text and tables from a presentation in slide order.
+
+        Args:
+            file_path: Path to a .pptx file.
+
+        Returns:
+            Numbered slides containing text and tab-separated table rows in
+            shape order, including text inside nested groups. Empty slides
+            retain their slide numbers. Images and speaker notes are omitted.
+
+        Raises:
+            OSError: If the presentation cannot be read.
+            ValueError: If the presentation has invalid content.
+        """
+        presentation: PresentationObject = Presentation(file_path)
+        lines: list[str] = []
+        number: int
+        slide: Slide
+        for number, slide in enumerate(presentation.slides, start=1):
+            lines.append(f"Slide: {number}")
+            lines.extend(FileReaderTool._powerpoint_text(slide.shapes))
+        return "\n".join(lines)
+
+    @staticmethod
+    def _powerpoint_text(shapes: Iterable[BaseShape]) -> Iterator[str]:
+        """Extract shape text recursively in stored presentation order.
+
+        Args:
+            shapes: Slide shapes or the children of a group shape.
+
+        Yields:
+            Nonempty text frames and tab-separated rows of visible table cells.
+        """
+        shape: BaseShape
+        for shape in shapes:
+            if isinstance(shape, GroupShape):
+                yield from FileReaderTool._powerpoint_text(shape.shapes)
+            elif isinstance(shape, GraphicFrame) and shape.has_table:
+                row: _Row
+                for row in shape.table.rows:
+                    cell: _Cell
+                    values: list[str] = []
+                    for cell in row.cells:
+                        values.append("" if cell.is_spanned else cell.text)
+                    yield "\t".join(values)
+            elif isinstance(shape, Shape) and shape.text:
+                yield shape.text
 
     @staticmethod
     def read_excel(file_path: str) -> str:
