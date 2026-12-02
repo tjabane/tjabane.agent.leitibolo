@@ -1,5 +1,7 @@
 # Evaluation design
 
+Recorded benchmark runs are listed in the [evaluation log](RESULTS.md).
+
 Proposed structure: dataset → agent execution → scoring → report.
 The evaluation runner executes our agent, then uses DeepEval to grade its outputs.
 
