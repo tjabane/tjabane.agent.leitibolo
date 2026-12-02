@@ -193,7 +193,7 @@ def main() -> None:
     parser.add_argument(
         "--tools",
         nargs="*",
-        choices=("math", "web_search"),
+        choices=("math", "web_search", "file_reader"),
         default=["math", "web_search"],
     )
     args = parser.parse_args()

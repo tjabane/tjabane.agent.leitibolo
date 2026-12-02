@@ -75,6 +75,19 @@ async def run_evaluation():
 The factory also accepts custom `instructions`, `tool_names`, `max_iterations`,
 and `max_tokens`.
 
+Office attachments can be read by enabling `file_reader` in `tool_names` (or
+`--tools`). The tool returns Word paragraphs and tables in document order, and
+Excel sheet values plus explicit cell fill colors with coordinates. Excel formula
+results come from cached workbook values; formulas are not recalculated. Theme
+and indexed colors retain their identifiers rather than being resolved to RGB.
+
+The evaluator passes the question and local attachment path to the agent, leaving
+the reference answer and annotator metadata out of the prompt. GAIA's attachment
+paths are repository-relative, so download the file first, for example with
+`huggingface_hub.hf_hub_download`, and set the task's `file_path` to the returned
+local path using `dataclasses.replace`. Automatic attachment downloads are not
+implemented. The default tool selection remains `math` and `web_search`.
+
 The default instructions are GAIA's recommended system prompt, stored in
 `evals/prompts.py`. It requests the `FINAL ANSWER:` template and specifies number,
 text, and list formatting. The agent may include reasoning before the final line.
@@ -273,8 +286,9 @@ answer run but remain unscored. `error` identifies runtime failures;
 answers and traces remain available. Summaries partition results into `correct`,
 `wrong`, `errors` (runtime), `grading_errors`, and `unscored`. A semantic judge's
 error stays in its metric details and does not invalidate a deterministic score.
-Attachment tasks return an unsupported error
-without running the agent. An empty task selection raises `ValueError`.
+Attachment tasks require the `file_reader` tool and an existing local `file_path`;
+missing tools or files produce recorded execution errors. An empty task selection
+raises `ValueError`.
 
 These modules can be imported from the repository root; they do not depend on the
 old development eval CLI.

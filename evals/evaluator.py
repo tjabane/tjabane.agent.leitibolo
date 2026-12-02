@@ -1,9 +1,11 @@
 """Run GAIA tasks through an agent and score the answers."""
 
 import asyncio
+import json
 from collections.abc import Callable, Iterable
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 from time import perf_counter
 from typing import Any, TypeAlias
 
@@ -113,13 +115,35 @@ async def _run_tasks(
 
 
 async def _run_task(task: GaiaTask, agent: Agent) -> EvalResult:
-    """Send only the question to the agent; keep references for scoring."""
+    """Send the question and local attachment path; keep references for scoring."""
     if task.file_name or task.file_path:
-        return EvalResult(task, None, None, 0.0, "Attachments are not supported yet.")
+        if not any(tool.definition.name == "file_reader" for tool in agent.tools):
+            return EvalResult(
+                task, None, None, 0.0, "Attachments require the file_reader tool."
+            )
 
-    started = perf_counter()
+    started: float = perf_counter()
     try:
-        run: AgentResult = await agent.run(query=task.question)
+        query: str = task.question
+        if task.file_name or task.file_path:
+            if not task.file_path or not Path(task.file_path).is_file():
+                raise FileNotFoundError(
+                    f"Download the attachment and set file_path to its local path: "
+                    f"{task.file_path or task.file_name}"
+                )
+            attachment: str = json.dumps(
+                {
+                    "file_name": task.file_name,
+                    "file_path": str(Path(task.file_path).resolve()),
+                },
+                ensure_ascii=False,
+            )
+            query += (
+                "\n\nAttached file (local path): "
+                + attachment
+                + "\nUse the file_reader tool to inspect this attachment."
+            )
+        run: AgentResult = await agent.run(query=query)
     except Exception as error:
         return EvalResult(
             task,

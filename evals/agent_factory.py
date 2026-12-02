@@ -8,7 +8,7 @@ from agent_harness.agent.agent import Agent
 from agent_harness.agent.policy import AgentPolicy
 from agent_harness.agent.tool import Tool
 from agent_harness.llm import HuggingFaceModelClient, OpenAIModelClient
-from agent_harness.tools import MathTool, WebSearchTool
+from agent_harness.tools import FileReaderTool, MathTool, WebSearchTool
 from agent_harness.tools.web_search_cache import WebSearchCache
 from evals.config import ModelSettings
 
@@ -71,7 +71,11 @@ async def create_agent(
     if type(max_tokens) is not int or max_tokens <= 0:
         raise ValueError("max_tokens must be a positive integer.")
 
-    tool_types: dict[str, type[Tool]] = {"math": MathTool, "web_search": WebSearchTool}
+    tool_types: dict[str, type[Tool]] = {
+        "math": MathTool,
+        "web_search": WebSearchTool,
+        "file_reader": FileReaderTool,
+    }
     names: list[str] = list(dict.fromkeys(tool_names))
     name: str
     for name in names:

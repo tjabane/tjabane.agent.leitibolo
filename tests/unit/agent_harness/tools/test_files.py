@@ -8,7 +8,9 @@ from unittest.mock import Mock, patch
 
 from docx import Document
 from docx.document import Document as DocumentObject
+from docx.table import Table
 from openpyxl import Workbook
+from openpyxl.styles import PatternFill
 from openpyxl.worksheet.worksheet import Worksheet
 
 from agent_harness.tools.files import FileReaderTool
@@ -16,6 +18,42 @@ from agent_harness.tools.files import FileReaderTool
 
 class FileReaderToolTests(unittest.TestCase):
     """Tests for the file reader tool."""
+
+    def test_word_tables_are_returned_in_document_order(self) -> None:
+        directory: str
+        with TemporaryDirectory() as directory:
+            file_path: Path = Path(directory) / "assignments.docx"
+            document: DocumentObject = Document()
+            document.add_paragraph("Before the table")
+            table: Table = document.add_table(rows=2, cols=2)
+            table.cell(0, 0).text = "Giver"
+            table.cell(0, 1).text = "Recipient"
+            table.cell(1, 0).text = "Alice"
+            table.cell(1, 1).text = "Bob"
+            document.add_paragraph("After the table")
+            document.save(file_path)
+
+            self.assertEqual(
+                FileReaderTool().execute(file_path=str(file_path)),
+                "Before the table\nGiver\tRecipient\nAlice\tBob\nAfter the table",
+            )
+
+    def test_excel_colors_preserve_coordinates_of_empty_cells(self) -> None:
+        directory: str
+        with TemporaryDirectory() as directory:
+            file_path: Path = Path(directory) / "colored.xlsx"
+            workbook: Workbook = Workbook()
+            worksheet: Worksheet = workbook["Sheet"]
+            worksheet["B2"].fill = PatternFill("solid", fgColor="FF00FF00")
+            worksheet["D3"].fill = PatternFill("solid", fgColor="FFFF0000")
+            workbook.save(file_path)
+            workbook.close()
+
+            contents: str = FileReaderTool().execute(file_path=str(file_path))
+
+            self.assertIn("B2: solid; foreground=rgb:FF00FF00", contents)
+            self.assertIn("D3: solid; foreground=rgb:FFFF0000", contents)
+            self.assertNotIn("A1: solid", contents)
 
     def test_missing_or_unexpected_arguments_raise_type_error(self) -> None:
         tool: FileReaderTool = FileReaderTool()

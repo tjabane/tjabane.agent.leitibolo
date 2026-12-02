@@ -6,6 +6,7 @@ from typing import Any
 
 from docx import Document
 from docx.document import Document as DocumentObject
+from docx.text.paragraph import Paragraph
 from openpyxl import load_workbook
 from openpyxl.workbook.workbook import Workbook
 from openpyxl.worksheet._read_only import ReadOnlyWorksheet
@@ -27,7 +28,8 @@ class FileReaderTool(Tool):
         return ToolDefinition(
             name="file_reader",
             description=(
-                "Read the contents of a file. Returns the text content of the file."
+                "Read a Word or Excel file. Returns Word paragraphs and tables, "
+                "or Excel sheet values and cell fill colors with coordinates."
             ),
             parameters={
                 "type": "object",
@@ -69,7 +71,14 @@ class FileReaderTool(Tool):
             extension: str = path.suffix.lower()
             if extension == OfficeDocumentType.WORD:
                 document: DocumentObject = Document(docx=file_path)
-                return "\n".join(paragraph.text for paragraph in document.paragraphs)
+                return "\n".join(
+                    block.text
+                    if isinstance(block, Paragraph)
+                    else "\n".join(
+                        "\t".join(cell.text for cell in row.cells) for row in block.rows
+                    )
+                    for block in document.iter_inner_content()
+                )
             elif extension == OfficeDocumentType.EXCEL:
                 return self.read_excel(file_path)
             else:
@@ -80,13 +89,15 @@ class FileReaderTool(Tool):
 
     @staticmethod
     def read_excel(file_path: str) -> str:
-        """Read cell values from every sheet in an Excel workbook.
+        """Read cell values and explicit fill colors from every Excel sheet.
 
         Args:
             file_path: Path to the .xlsx file.
 
         Returns:
-            Sheet names and rows of tab-separated cell values.
+            Sheet names, tab-separated cell values, and coordinates of colored cells.
+            RGB fill colors use the workbook's ARGB representation. Theme and
+            indexed colors retain their stored identifiers and tint.
 
         Raises:
             FileNotFoundError: If the file does not exist.
@@ -100,12 +111,28 @@ class FileReaderTool(Tool):
             row: tuple[Any, ...]
             for sheet in workbook.worksheets:
                 lines.append(f"Sheet: {sheet.title}")
-                for row in sheet.iter_rows(values_only=True):
+                fills: list[str] = []
+                cell: Any
+                for row in sheet.iter_rows():
                     lines.append(
                         "\t".join(
-                            "" if value is None else str(object=value) for value in row
+                            "" if cell.value is None else str(cell.value)
+                            for cell in row
                         )
                     )
+                    for cell in row:
+                        if cell.fill is not None and cell.fill.patternType is not None:
+                            fills.append(
+                                f"{cell.coordinate}: {cell.fill.patternType}; "
+                                f"foreground={cell.fill.fgColor.type}:"
+                                f"{cell.fill.fgColor.value}; "
+                                f"tint={cell.fill.fgColor.tint}; "
+                                f"background={cell.fill.bgColor.type}:"
+                                f"{cell.fill.bgColor.value}"
+                            )
+                if fills:
+                    lines.append("Cell fills (RGB values are ARGB):")
+                    lines.extend(fills)
             return "\n".join(lines)
         finally:
             workbook.close()
