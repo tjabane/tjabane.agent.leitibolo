@@ -54,6 +54,7 @@ class ReportTests(unittest.TestCase):
         with TemporaryDirectory() as directory:
             first = save_results(iter(results), directory, metadata={"model": "test"})
             second = save_results(results, directory)
+            self.assertTrue((first / "trace.html").is_file())
             self.assertNotEqual(first, second)
             report = json.loads((first / "results.json").read_text(encoding="utf-8"))
             traces = json.loads((first / "traces.json").read_text(encoding="utf-8"))

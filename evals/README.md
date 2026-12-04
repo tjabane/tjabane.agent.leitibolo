@@ -7,6 +7,19 @@ The evaluation runner executes our agent, then uses DeepEval to grade its output
 
 ## Running from the command line
 
+To use Exa instead of Tavily, set `EXA_API_KEY` in your shell or `.env` and select
+`exa_search` in `--tools`:
+
+```powershell
+uv run --env-file .env python -X utf8 -m evals --model google/gemma-4-31B-it --level 1 --top-n 10 --tools math exa_search web_browse file_reader
+```
+
+Exa uses automatic search with source highlights, returning the same query,
+title, URL, and content JSON fields as the Tavily tool. Missing titles or
+highlights become empty strings. Successful responses use the shared 24-hour
+SQLite cache with provider-specific keys. HTTP errors include the status code
+without exposing the provider response body. The default tools are unchanged.
+
 To let the agent open web search results, include `web_browse` in `--tools`:
 
 ```powershell
@@ -108,6 +121,17 @@ implemented. The default tool selection remains `math` and `web_search`.
 The default instructions are GAIA's recommended system prompt, stored in
 `evals/prompts.py`. It requests the `FINAL ANSWER:` template and specifies number,
 text, and list formatting. The agent may include reasoning before the final line.
+
+Completed runs also include `trace.html`, an offline trace explorer with task
+search, outcome filters, answer comparison, and expandable chronological events.
+Tool calls are paired with results by call ID, with readable source excerpts and
+raw JSON available. Event times are relative to the first recorded event; the
+viewer does not infer unrecorded model reasoning or request durations. Execution
+checkpoints retain JSON only. To create HTML for an existing saved run:
+
+```powershell
+uv run python -m evals.view .runs/evals/RUN_ID
+```
 
 The command prints each task's answer, reference, outcome, and duration, followed
 by totals. Each completed run also saves `results.json` and `traces.json` in a

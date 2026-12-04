@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from .evaluator import EvalResult
 from .scoring import scoring_metadata
+from .view import render_viewer
 
 
 def summarize_results(rows: Iterable[Mapping[str, Any]]) -> dict[str, int]:
@@ -104,8 +105,15 @@ def save_results(
         ensure_ascii=False,
         indent=2,
     )
+    viewer_html: str | None = (
+        render_viewer(report, json.loads(traces_json))
+        if report["metadata"].get("stage") != "agent_execution"
+        else None
+    )
     destination = Path(output_dir) / run_id
     destination.mkdir(parents=True, exist_ok=False)
     (destination / "results.json").write_text(report_json + "\n", encoding="utf-8")
     (destination / "traces.json").write_text(traces_json + "\n", encoding="utf-8")
+    if viewer_html is not None:
+        (destination / "trace.html").write_text(viewer_html, encoding="utf-8")
     return destination

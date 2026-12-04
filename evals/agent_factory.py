@@ -8,7 +8,13 @@ from agent_harness.agent.agent import Agent
 from agent_harness.agent.policy import AgentPolicy
 from agent_harness.agent.tool import Tool
 from agent_harness.llm import HuggingFaceModelClient, OpenAIModelClient
-from agent_harness.tools import FileReaderTool, MathTool, WebBrowseTool, WebSearchTool
+from agent_harness.tools import (
+    ExaSearchTool,
+    FileReaderTool,
+    MathTool,
+    WebBrowseTool,
+    WebSearchTool,
+)
 from agent_harness.tools.web_search_cache import WebSearchCache
 from evals.config import ModelSettings
 
@@ -74,6 +80,7 @@ async def create_agent(
     tool_types: dict[str, type[Tool]] = {
         "math": MathTool,
         "web_search": WebSearchTool,
+        "exa_search": ExaSearchTool,
         "web_browse": WebBrowseTool,
         "file_reader": FileReaderTool,
     }
@@ -84,13 +91,16 @@ async def create_agent(
             raise ValueError(f"Unknown tool: {name!r}.")
     tools: list[Tool] = []
     for name in names:
-        if name == "web_search":
+        if name in ("web_search", "exa_search"):
             cache: WebSearchCache | None = (
                 WebSearchCache(web_search_cache_path)
                 if web_search_cache_path is not None
                 else None
             )
-            tools.append(WebSearchTool(cache=cache))
+            if name == "exa_search":
+                tools.append(ExaSearchTool(cache=cache))
+            else:
+                tools.append(WebSearchTool(cache=cache))
         else:
             tools.append(tool_types[name]())
 

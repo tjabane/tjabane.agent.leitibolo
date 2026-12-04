@@ -131,6 +131,21 @@ on its event loop and continues running synchronous tools on worker threads.
 
 ## Web search tool
 
+`ExaSearchTool` provides `exa_search` using the Exa Search API. Set
+`EXA_API_KEY` in your environment or `.env`, or pass `api_key` to its constructor.
+Import it from `agent_harness.tools` and add it to the agent's tools. It returns
+source titles, URLs, and highlights as content excerpts. No additional package
+is required. Enable it for evaluations with:
+
+```powershell
+uv run --env-file .env python -X utf8 -m evals --model google/gemma-4-31B-it --level 1 --top-n 10 --tools math exa_search web_browse file_reader
+```
+
+Evaluations share the existing 24-hour search cache, with Exa entries separated
+from Tavily entries. Direct instances can opt in with
+`ExaSearchTool(cache=WebSearchCache(path))`. The default evaluation tools remain
+`math` and `web_search` (Tavily); select `exa_search` explicitly to use Exa.
+
 `WebSearchTool` implements `web_search` using the Tavily Search API. Export
 `TAVILY_API_KEY` in your shell, or pass `api_key` to its constructor:
 
@@ -222,6 +237,18 @@ uv run --env-file .env python -X utf8 -m evals --model google/gemma-4-31B-it --l
 ```
 
 ## Parallel evaluations
+
+Every completed evaluation also saves a standalone `trace.html` beside its JSON
+reports. Open it in a browser to filter tasks by outcome, search recorded content,
+compare answers, and expand tool calls with their paired results. Search sources
+are displayed as readable excerpts with links; raw events and grading details
+remain available. The viewer works offline without a server or external assets.
+
+Generate a viewer for an older saved run without rerunning the agent:
+
+```powershell
+uv run python -m evals.view .runs/evals/RUN_ID
+```
 
 Evaluations support `--concurrency N` (default: 1) to run independent tasks with
 separate worker clients. Completed executions are checkpointed before grading,

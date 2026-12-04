@@ -18,6 +18,19 @@ from agent_harness.llm import ModelResponse, StopReason
 
 
 class EvalsCliTests(unittest.TestCase):
+    def test_exa_search_option_reaches_runner(self) -> None:
+        runner: AsyncMock
+        with (
+            patch("sys.argv", ["evals", "--tools", "math", "exa_search"]),
+            patch(
+                "evals.__main__.run", new_callable=AsyncMock, return_value=0
+            ) as runner,
+            self.assertRaises(SystemExit) as raised,
+        ):
+            main()
+        self.assertEqual(raised.exception.code, 0)
+        self.assertEqual(runner.await_args.args[0].tools, ["math", "exa_search"])
+
     def test_entry_point_uses_explicit_model_without_environment_model(self):
         task = GaiaTask.from_row(
             {

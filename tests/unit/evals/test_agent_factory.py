@@ -15,11 +15,38 @@ from agent_harness.agent.agent import Agent, AgentResult
 from agent_harness.agent.messages import ModelMessage
 from agent_harness.library.result import Ok
 from agent_harness.llm import ModelResponse, StopReason
-from agent_harness.tools import WebSearchTool
+from agent_harness.tools import ExaSearchTool, WebSearchTool
 
 
 class AgentFactoryTests(unittest.IsolatedAsyncioTestCase):
     """Check supported providers, cache reuse, completion, and resource lifetime."""
+
+    async def test_exa_tool_uses_shared_cache(self) -> None:
+        client: AsyncMock = AsyncMock()
+        client.__aenter__.return_value = client
+        directory: str
+        agent: Agent
+        send: Mock
+        _attempt: int
+        with (
+            TemporaryDirectory() as directory,
+            patch.dict(os.environ, {"EXA_API_KEY": "test-key"}),
+            patch("evals.agent_factory.HuggingFaceModelClient", return_value=client),
+            patch(
+                "agent_harness.tools.exa_search.urlopen",
+                return_value=io.BytesIO(b'{"results": []}'),
+            ) as send,
+        ):
+            for _attempt in range(2):
+                async with create_agent(
+                    ModelSettings("test/model"),
+                    tool_names=["exa_search"],
+                    web_search_cache_path=Path(directory) / "search.sqlite3",
+                ) as agent:
+                    self.assertIsInstance(agent.tools[0], ExaSearchTool)
+                    self.assertEqual(agent.tools[0].definition.name, "exa_search")
+                    agent.tools[0].execute(query="Moon")
+            send.assert_called_once()
 
     async def test_openai_agent_returns_answer_with_one_model_request(self) -> None:
         client: AsyncMock = AsyncMock()

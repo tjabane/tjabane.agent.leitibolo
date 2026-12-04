@@ -112,6 +112,7 @@ async def run(args: argparse.Namespace) -> int:
     )
     destination: Path = save_results(results, args.output_dir, metadata=metadata)
     print(f"Saved results and traces to {destination}", flush=True)
+    print(f"Trace viewer: {destination / 'trace.html'}", flush=True)
 
     for result in results:
         status = (
@@ -193,7 +194,7 @@ def main() -> None:
     parser.add_argument(
         "--tools",
         nargs="*",
-        choices=("math", "web_search", "web_browse", "file_reader"),
+        choices=("math", "web_search", "exa_search", "web_browse", "file_reader"),
         default=["math", "web_search"],
     )
     args = parser.parse_args()
