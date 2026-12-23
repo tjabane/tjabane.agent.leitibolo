@@ -215,11 +215,15 @@ def main() -> None:
         )
         with args.template.open("x", newline="", encoding="utf8") as stream:
             writer: Any = csv.writer(stream)
-            writer.writerow(["run_id", "task_id", *DIMENSIONS])
+            writer.writerow(["run_id", "task_id", *DIMENSIONS, "integrity"])
             row: Record
             for row in data["results"]:
                 writer.writerow(
-                    [data["run_id"], row["task"]["task_id"], *([""] * len(DIMENSIONS))]
+                    [
+                        data["run_id"],
+                        row["task"]["task_id"],
+                        *([""] * (len(DIMENSIONS) + 1)),
+                    ]
                 )
         return
     print(report(args.directory, read_csv(args.reviews) if args.reviews else {}))

@@ -26,6 +26,14 @@ from agent_harness.tools.files import FileReaderTool
 class FileReaderToolTests(unittest.TestCase):
     """Tests for the file reader tool."""
 
+    def test_python_source_is_read_without_execution(self) -> None:
+        directory: str
+        with TemporaryDirectory() as directory:
+            path: Path = Path(directory) / "example.py"
+            source: str = "raise RuntimeError('must never execute')"
+            path.write_text(source, encoding="utf-8")
+            self.assertEqual(FileReaderTool().execute(file_path=str(path)), source)
+
     def test_plain_text_preserves_unicode_whitespace_and_line_endings(self) -> None:
         directory: str
         with TemporaryDirectory() as directory:

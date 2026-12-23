@@ -4,7 +4,7 @@ import io
 import json
 import os
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import AsyncMock, patch
@@ -18,6 +18,51 @@ from agent_harness.llm import ModelResponse, StopReason
 
 
 class EvalsCliTests(unittest.TestCase):
+    def test_non_visual_defaults(self) -> None:
+        runner: AsyncMock
+        with (
+            patch("sys.argv", ["evals"]),
+            patch(
+                "evals.__main__.run", new_callable=AsyncMock, return_value=0
+            ) as runner,
+            self.assertRaises(SystemExit),
+        ):
+            main()
+        self.assertTrue(runner.await_args.args[0].non_visual)
+        self.assertIsNone(runner.await_args.args[0].top_n)
+        self.assertEqual(runner.await_args.args[0].web_mode, "controlled")
+        self.assertEqual(
+            runner.await_args.args[0].tools,
+            ["math", "web_search", "web_browse", "file_reader"],
+        )
+
+    def test_explicit_mixed_cohort_and_unrestricted_mode(self) -> None:
+        runner: AsyncMock
+        with (
+            patch(
+                "sys.argv", ["evals", "--all-modalities", "--web-mode", "unrestricted"]
+            ),
+            patch(
+                "evals.__main__.run", new_callable=AsyncMock, return_value=0
+            ) as runner,
+            self.assertRaises(SystemExit),
+        ):
+            main()
+        self.assertFalse(runner.await_args.args[0].non_visual)
+        self.assertEqual(runner.await_args.args[0].web_mode, "unrestricted")
+        self.assertEqual(runner.await_args.args[0].top_n, 5)
+
+    def test_non_visual_rejects_incompatible_filters(self) -> None:
+        flags: list[str]
+        for flags in (["--level", "2"], ["--exclude-attachments"]):
+            with (
+                patch("sys.argv", ["evals", "--non-visual", *flags]),
+                redirect_stderr(io.StringIO()),
+                self.assertRaises(SystemExit) as raised,
+            ):
+                main()
+            self.assertEqual(raised.exception.code, 2)
+
     def test_exa_search_option_reaches_runner(self) -> None:
         runner: AsyncMock
         with (

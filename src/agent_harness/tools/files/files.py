@@ -39,7 +39,8 @@ class FileReaderTool(Tool):
         return ToolDefinition(
             name="file_reader",
             description=(
-                "Read .txt, .docx, .xlsx, or .pptx files. Preserves plain-text "
+                "Read .txt, .py, .docx, .xlsx, or .pptx files. Python source is "
+                "read as text without execution. Preserves plain-text "
                 "whitespace and line endings. Returns Word paragraphs and tables, "
                 "Excel sheet values and cell fill colors with coordinates, or "
                 "PowerPoint text and tables grouped by numbered slides."
@@ -89,7 +90,7 @@ class FileReaderTool(Tool):
                     return self.read_excel(file_path)
                 case OfficeDocumentType.POWERPOINT:
                     return self.read_powerpoint(file_path)
-                case ".txt":
+                case ".txt" | ".py":
                     return self.read_text(file_path)
                 case _:
                     raise ValueError(f"Unsupported file type: {extension}")

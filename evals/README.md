@@ -8,6 +8,54 @@ for reviewing both successful and unsuccessful runs.
 Proposed structure: dataset → agent execution → scoring → report.
 The evaluation runner executes our agent, then uses DeepEval to grade its outputs.
 
+## Paired web baselines
+
+Track hypotheses and decisions in the [research notebook](HYPOTHESES.md).
+Both commands use live inference and may spend search credits. Run sequentially
+from the repository root. Use the same revision, environment and cache.
+
+```powershell
+$common = @("--model", "google/gemma-4-31B-it", "--non-visual", "--concurrency", "1")
+uv run --env-file .env python -X utf8 -m evals @common --web-mode unrestricted --output-dir .runs/B00
+uv run --env-file .env python -X utf8 -m evals @common --web-mode controlled --output-dir .runs/B01
+```
+
+Both arms inspect each Tavily or Exa result and each downloaded page after
+retrieval, including cache hits. The opt-in unrestricted arm records matches
+without changing model inputs. Controlled runs drop matched results and replace
+a blocked page with an empty observation. The rules look for benchmark references,
+task IDs, answer records, mock solution code and published agent traces.
+They are heuristic and can miss paraphrases or block relevant material.
+They do not prevent outbound requests, filter local files or detect memorisation.
+
+The checkpoint folder holds `web-audit.jsonl` with matched raw sources, rule
+names, task IDs and blocking decisions. Keep it private with the run. The final
+results metadata includes its path and `web_audit` counters. Hits and misses
+count lookups, including misses followed by request failures. Blocked or exposed
+counts are source occurrences, including duplicates. Never infer reliance from
+these counts alone. The agent does not receive the audit or rule names.
+
+Set `$a` and `$b` to the final run directories printed by the commands.
+The following commands are offline. Use a new output path for each replay.
+
+```powershell
+python -m evals.observations $a --audit .runs/replay-B00.jsonl
+python -m evals.compare_web $a $b
+python -m evals.behaviour $a --template .runs/B00.csv
+python -m evals.behaviour $b --template .runs/B01.csv
+# Complete both worksheets before passing them to the comparison.
+python -m evals.compare_web $a $b --reviews .runs/B00.csv .runs/B01.csv
+```
+
+Replay applies current controlled rules to saved tool outputs. It cannot
+reconstruct removed sources or predict changed answers. Follow the
+[review guide](capabilities/README.md) and record integrity as `clean`,
+`exposed`, `suspected`, `confirmed` or `unknown`, optionally followed by
+`:event numbers:reason`. A blank field means unreviewed. Classify only what
+the model saw. The comparison reports fractions over all attempts, sums task
+seconds and lists paired score transitions. Token usage is unavailable in
+the current trace format.
+
 ## Running from the command line
 
 To use Exa instead of Tavily, set `EXA_API_KEY` in your shell or `.env` and select
@@ -19,7 +67,7 @@ uv run --env-file .env python -X utf8 -m evals --model google/gemma-4-31B-it --l
 
 Exa uses automatic search with source highlights, returning the same query,
 title, URL, and content JSON fields as the Tavily tool. Missing titles or
-highlights become empty strings. Successful responses use the shared 24-hour
+highlights become empty strings. Successful responses use the shared 30-day
 SQLite cache with provider-specific keys. HTTP errors include the status code
 without exposing the provider response body. The default tools are unchanged.
 
@@ -36,7 +84,7 @@ pages are supported; JavaScript is not executed. Scripts, styles, templates,
 and head metadata are removed, but navigation text may remain. Defaults are a
 30-second HTTP timeout, at most five redirects, and a 2 MB decompressed download
 limit. Missing titles return an empty string; unsupported content, empty pages,
-invalid URLs, and request failures produce tool errors. Browsing is opt-in.
+invalid URLs, and request failures produce tool errors. B01 includes browsing.
 
 From the repository root, set `MODEL_NAME` to a hosted Hugging Face chat model
 with tool support, and configure `HF_TOKEN` and `TAVILY_API_KEY` in your shell.
@@ -52,18 +100,25 @@ To load settings from your existing `.env` file:
 uv run --env-file .env python -X utf8 -m evals --level 1 --top-n 5
 ```
 
-The defaults are level 1, five validation tasks, ten model turns, 2048 output
-tokens per request, one worker, and the `math` and `web_search` tools.
+The CLI defaults to B01. It runs the 42 non-visual Level 1 tasks with controlled
+filtering, ten turns, 2,048 output tokens, one worker, math, Tavily, browsing
+and file reading. With no configured model it uses `google/gemma-4-31B-it`.
+The examples above limit that run to five questions. Use `--all-modalities`
+to restore the mixed selection. That selection, other levels and
+`--exclude-attachments` default to five questions with math and search.
+Use `--top-n 53` with `--all-modalities` for the full Level 1 validation set.
 Use `--model` to override
 `MODEL_NAME`, `--max-iterations` and `--max-tokens` to change limits, or
 `--tools math` to run with only the calculator. `--tools` with no names disables
 tools. Web search requires `TAVILY_API_KEY`.
 
-Evaluation agents cache successful web searches for 24 hours in
+Evaluation agents cache successful searches and extracted pages for 30 days in
 `.runs/cache/web_search.sqlite3`. Repeated searches reuse the saved response
 across runs instead of spending Tavily credits. New or expired searches still
 make live requests and require `TAVILY_API_KEY`; cache hits do not require a key.
-Old evaluation traces are not automatically imported into the cache.
+Existing entries retain their original expiry. Old traces are not imported.
+Page keys include the validated URL, extraction version and download limit.
+The cached value is the unfiltered tool JSON, before any source removal.
 
 The key includes the provider and every search option, including `max_results`.
 Query normalization trims surrounding whitespace only; capitalization and

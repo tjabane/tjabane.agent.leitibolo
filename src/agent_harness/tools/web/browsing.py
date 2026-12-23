@@ -10,17 +10,25 @@ import validators
 from bs4 import BeautifulSoup, Tag
 
 from agent_harness.agent.tool import Tool, ToolDefinition
+from agent_harness.tools.web_search_cache import WebSearchCache
 
 
 class WebBrowseTool(Tool):
     """Read a website using Requests and Beautiful Soup without JavaScript."""
 
-    def __init__(self, *, timeout: float = 30, max_bytes: int = 2_000_000) -> None:
+    def __init__(
+        self,
+        *,
+        timeout: float = 30,
+        max_bytes: int = 2_000_000,
+        cache: WebSearchCache | None = None,
+    ) -> None:
         """Set limits for downloading a page.
 
         Args:
             timeout: HTTP timeout in seconds.
             max_bytes: Maximum decompressed response size in bytes.
+            cache: Optional cache for successful, unfiltered page observations.
 
         Raises:
             ValueError: If either limit is invalid.
@@ -31,6 +39,7 @@ class WebBrowseTool(Tool):
             raise ValueError("max_bytes must be a positive integer.")
         self._timeout: float = timeout
         self._max_bytes: int = max_bytes
+        self._cache: WebSearchCache | None = cache
 
     @property
     def definition(self) -> ToolDefinition:
@@ -79,6 +88,19 @@ class WebBrowseTool(Tool):
         if set(kwargs) != {"url"}:
             raise TypeError("web_browse expects exactly one argument: url.")
         url: str = _validate_url(kwargs["url"])
+        key: str
+        if self._cache is not None:
+            key = self._cache.make_key(
+                {
+                    "provider": "web_browse",
+                    "response_version": 1,
+                    "url": url,
+                    "max_bytes": self._max_bytes,
+                }
+            )
+            cached: str | None = self._cache.get(key)
+            if cached is not None:
+                return cached
         data: bytes
         source_url: str
         data, source_url = _download_page(
@@ -95,10 +117,13 @@ class WebBrowseTool(Tool):
         text: str = root.get_text(separator="\n", strip=True)
         if not text:
             raise ValueError("Webpage contains no readable text.")
-        return json.dumps(
+        response: str = json.dumps(
             {"title": title, "source_url": source_url, "text": text},
             ensure_ascii=False,
         )
+        if self._cache is not None:
+            self._cache.put(key, response)
+        return response
 
 
 def _validate_url(value: object) -> str:

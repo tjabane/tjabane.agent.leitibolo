@@ -14,7 +14,8 @@ from evals.config import ModelSettings
 
 from .agent_factory import create_agent
 from .evaluator import EvalResult, evaluate
-from .gaia import GaiaTask, load_tasks
+from .gaia import GaiaTask, load_non_visual_tasks, load_tasks
+from .observations import CACHE_DAYS, Audit
 from .prompts import GAIA_PROMPT
 from .report import save_results, summarize_results
 
@@ -27,23 +28,37 @@ def positive_int(value: str) -> int:
 
 
 async def run(args: argparse.Namespace) -> int:
-    settings: ModelSettings = ModelSettings.from_env(default_model=args.model)
+    settings: ModelSettings = ModelSettings.from_env(
+        default_model=args.model or "google/gemma-4-31B-it"
+    )
     model: str = args.model or settings.model
-    print(
-        f"Loading GAIA level {args.level}: first {args.top_n} validation tasks...",
-        flush=True,
-    )
-    tasks: list[GaiaTask] = load_tasks(
-        level=args.level,
-        top_n=args.top_n,
-        include_attachments=not args.exclude_attachments,
-    )
+    non_visual: bool = getattr(args, "non_visual", False)
+    tasks: list[GaiaTask]
+    if non_visual:
+        print("Loading non-visual GAIA Level 1 validation tasks...", flush=True)
+        tasks = load_non_visual_tasks(args.top_n)
+    else:
+        print(
+            f"Loading GAIA level {args.level}: first {args.top_n} validation tasks...",
+            flush=True,
+        )
+        tasks = load_tasks(
+            level=args.level,
+            top_n=args.top_n,
+            include_attachments=not args.exclude_attachments,
+        )
     if not tasks:
         raise ValueError("No GAIA tasks were loaded.")
 
     checkpoint_root: Path = Path(args.output_dir) / f"checkpoints-{uuid4().hex}"
     checkpoint_root.mkdir(parents=True, exist_ok=False)
+    audit_path: Path = checkpoint_root / "web-audit.jsonl"
+    audit_path.touch()
+    audit: Audit = Audit(getattr(args, "web_mode", "controlled"), audit_path)
     metadata: dict[str, Any] = {
+        "web_mode": audit.mode,
+        "cache_days": CACHE_DAYS,
+        "audit_path": str(audit_path),
         "model": model,
         "provider": settings.provider,
         "dataset": "gaia-benchmark/GAIA",
@@ -51,6 +66,7 @@ async def run(args: argparse.Namespace) -> int:
         "level": args.level,
         "top_n": args.top_n,
         "exclude_attachments": args.exclude_attachments,
+        "non_visual": non_visual,
         "tools": args.tools,
         "max_iterations": args.max_iterations,
         "max_tokens": args.max_tokens,
@@ -75,6 +91,7 @@ async def run(args: argparse.Namespace) -> int:
             tool_names=args.tools,
             max_iterations=args.max_iterations,
             max_tokens=args.max_tokens,
+            audit=audit,
         )
 
     def checkpoint(index: int, result: EvalResult) -> None:
@@ -110,7 +127,9 @@ async def run(args: argparse.Namespace) -> int:
         grading_concurrency=args.grading_concurrency,
         on_task_complete=checkpoint,
     )
+    metadata["web_audit"] = audit.summary()
     destination: Path = save_results(results, args.output_dir, metadata=metadata)
+    print(f"Web audit: {audit_path} {metadata['web_audit']['counts']}")
     print(f"Saved results and traces to {destination}", flush=True)
     print(f"Trace viewer: {destination / 'trace.html'}", flush=True)
 
@@ -163,13 +182,34 @@ async def run(args: argparse.Namespace) -> int:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run GAIA validation evaluations.")
     parser.add_argument("--level", type=int, choices=(1, 2, 3), default=1)
-    parser.add_argument("--top-n", type=positive_int, default=5)
     parser.add_argument(
+        "--top-n",
+        type=positive_int,
+        help="Limit after filtering (all 42 for B01, otherwise 5).",
+    )
+    selection: argparse._MutuallyExclusiveGroup = parser.add_mutually_exclusive_group()
+    selection.add_argument(
+        "--non-visual",
+        action="store_true",
+        help="Select the 42 non-visual validation tasks (Level 1 default).",
+    )
+    selection.add_argument(
+        "--all-modalities",
+        action="store_true",
+        help="Include visual and multimedia tasks in the selection.",
+    )
+    selection.add_argument(
         "--exclude-attachments",
         action="store_true",
         help="Exclude tasks with files before selecting the first N questions.",
     )
     parser.add_argument("--model", help="Override MODEL_NAME.")
+    parser.add_argument(
+        "--web-mode",
+        choices=("unrestricted", "controlled"),
+        default="controlled",
+        help="Remove flagged web sources by default. Both modes audit matches.",
+    )
     parser.add_argument(
         "--judge-model",
         help="Add DeepEval G-Eval semantic grading using this judge model.",
@@ -195,9 +235,20 @@ def main() -> None:
         "--tools",
         nargs="*",
         choices=("math", "web_search", "exa_search", "web_browse", "file_reader"),
-        default=["math", "web_search"],
+        default=None,
     )
-    args = parser.parse_args()
+    args: argparse.Namespace = parser.parse_args()
+    if args.non_visual and args.level != 1:
+        parser.error("--non-visual requires --level 1")
+    args.non_visual = (
+        args.level == 1 and not args.all_modalities and not args.exclude_attachments
+    )
+    if args.top_n is None and not args.non_visual:
+        args.top_n = 5
+    if args.tools is None:
+        args.tools = ["math", "web_search"]
+        if args.non_visual:
+            args.tools.extend(["web_browse", "file_reader"])
     try:
         code = asyncio.run(run(args))
     except (OSError, ValueError) as error:

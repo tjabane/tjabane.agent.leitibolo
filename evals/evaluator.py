@@ -23,6 +23,7 @@ from .gaia import GaiaTask
 from .metrics import AnswerMatchMetric, semantic_correctness
 from .metrics import extract_final_answer as extract_final_answer
 from .metrics import score_answer as score_answer
+from .observations import CURRENT_TASK
 
 
 @dataclass(frozen=True)
@@ -84,6 +85,7 @@ async def _run_tasks(
                 index, task = queue.get_nowait()
             except asyncio.QueueEmpty:
                 return
+            CURRENT_TASK.set(task.task_id)
             result: EvalResult = await _run_task(task, worker_agent)
             results[index] = result
             if on_complete is not None:

@@ -15,9 +15,9 @@ from agent_harness.tools import (
     WebBrowseTool,
     WebSearchTool,
 )
-from agent_harness.tools.web_search_cache import WebSearchCache
 from evals.config import ModelSettings
 
+from .observations import WEB_TOOLS, Audit, EvaluationCache, ObservedTool
 from .prompts import GAIA_PROMPT
 
 
@@ -55,6 +55,7 @@ async def create_agent(
     max_iterations: int = 10,
     max_tokens: int = 2048,
     web_search_cache_path: str | Path | None = ".runs/cache/web_search.sqlite3",
+    audit: Audit | None = None,
 ) -> AsyncGenerator[Agent, None]:
     """Yield a configured agent and close its client when the caller exits.
 
@@ -65,6 +66,7 @@ async def create_agent(
         max_iterations: Maximum model turns per task.
         max_tokens: Output token limit per model request.
         web_search_cache_path: Persistent cache location, or None to disable it.
+        audit: Optional run-wide observation policy and counters.
 
     Yields:
         An agent with the selected tools and model client.
@@ -91,16 +93,14 @@ async def create_agent(
             raise ValueError(f"Unknown tool: {name!r}.")
     tools: list[Tool] = []
     for name in names:
-        if name in ("web_search", "exa_search"):
-            cache: WebSearchCache | None = (
-                WebSearchCache(web_search_cache_path)
+        if name in WEB_TOOLS:
+            cache: EvaluationCache | None = (
+                EvaluationCache(web_search_cache_path, name, audit)
                 if web_search_cache_path is not None
                 else None
             )
-            if name == "exa_search":
-                tools.append(ExaSearchTool(cache=cache))
-            else:
-                tools.append(WebSearchTool(cache=cache))
+            tool: Tool = tool_types[name](cache=cache)
+            tools.append(ObservedTool(tool, audit) if audit else tool)
         else:
             tools.append(tool_types[name]())
 

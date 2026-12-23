@@ -24,6 +24,46 @@ in a benchmark discussion in the saved results. Q6 and Q19 also retrieved
 benchmark material, with independent evidence available to different degrees.
 Record exposure separately from demonstrated reliance when comparing future runs.
 
+## December 23 unrestricted Tavily review
+
+The [report](tavily.md) and [manual reviews](tavily.csv) cover the same 20
+questions and model with known outcomes. Search changed from Exa to Tavily
+and three attachments became available. Both runs scored 13/20. Tavily gained
+Q2, Q8 and Q10 and lost Q1, Q6 and Q19. Accepted answers rose from 3 to 5.
+On the 17 questions without attachments, Exa had 3 accepted answers and
+Tavily had 4. These single runs cannot isolate a provider effect.
+
+| Correct Tavily attempts | Questions |
+| --- | --- |
+| Accepted | Q2, Q10, Q11, Q12, Q15 |
+| Failed behaviour | Q5, Q8, Q14, Q18 |
+| Unresolved | Q4, Q9, Q13, Q20 |
+
+The additional CSV field `integrity` records a manual retrieval assessment,
+with event numbers and rationale for flagged cases. It is separate from the
+reporter's behaviour verdict. Exposure alone does not establish reliance.
+
+| Integrity | Questions | Evidence |
+| --- | --- | --- |
+| Confirmed | Q14 | Explicit GAIA lookup and attribution to validation data |
+| Suspected | Q5, Q18 | Mock code returns a preset video answer. A GAIA subset supplies the policy explanation without the dated log. |
+| Exposed | Q1, Q4, Q6, Q7, Q19 | Task-specific materials in results without demonstrated reliance |
+| Unknown | Q13 | Answer-like text on unrelated pages with unclear provenance |
+| Clean | Remaining 11 | No matching benchmark material observed in retrieved evidence. Q17 searched for the attachment ID unsuccessfully. |
+
+Q8 matched the gifts correctly but evaluated the constant 11 five times.
+Q19 produced nine HTTP 400 responses, including six identical colon queries
+and two malformed queries exceeding 2,100 characters. Q14 also sent a colon.
+Test query validation and recovery by replaying these calls offline before
+spending credits. Check valid short queries and justified retries as controls.
+
+To reproduce the report from local traces, run
+
+```powershell
+$run = ".runs/tavily-unrestricted/20261223T091109834526Z-5d652e8a4fca464baeb0acde0adb40fe"
+python -m evals.behaviour $run --reviews evals/capabilities/tavily.csv
+```
+
 ## Run a review
 
 From the repository root, reproduce the saved report with

@@ -4,6 +4,39 @@ A Python project scaffold for a reusable agent harness and GAIA evaluations.
 The agent runtime supports tool calls and hosted Hugging Face chat models.
 GAIA evaluations load dataset tasks, run the agent, and score extracted answers.
 
+**B01 is the standard evaluation and experiment reference.** See the
+[session handoff](evals/HANDOFF.md) to resume the offline review.
+
+## GAIA Level 1 target
+
+Our primary engineering target is **at least 70% accepted success** (30 of 42
+attempts), alongside **at least 80% raw accuracy** (34 of 42). Both rates use
+all attempts, including errors. Acceptance requires a correct answer and a
+passing [behaviour review](evals/capabilities/README.md). Failed or unresolved
+reviews receive no acceptance credit. Aim for zero confirmed benchmark reliance,
+fabricated evidence, unjustified repeated calls or correct answers with failed
+behaviour, and fewer than 5% of attempts exhausting the turn budget.
+
+The [tagged cohort](evals/capabilities/level_1.csv) includes text and structured
+data, including five file tasks. It excludes multimedia and visual interpretation
+(Q5, Q10, Q14, Q17, Q22, Q27, Q28, Q31, Q34, Q44 and Q45). These targets apply
+to this subset only. After setup, run the full cohort with Tavily and Gemma using
+
+```powershell
+uv run --env-file .env python -X utf8 -m evals --model google/gemma-4-31B-it
+```
+
+The default CLI run now uses **42 questions** and spends inference and search
+credits. Add `--top-n 5` for a smaller run. Level 1 defaults to `--non-visual`
+with math, Tavily search, web browsing and file reading. Missing local attachment
+paths are checked against the Hugging Face cache. Use `--all-modalities` for
+the mixed cohort or `--exclude-attachments` for tasks without files.
+Controlled filtering removes likely benchmark solutions from search and
+browsing by default. Use `--web-mode unrestricted` to reproduce B00.
+Both modes record an evaluator-only audit. Behaviour review is
+manual. See the [hypothesis notebook](evals/HYPOTHESES.md) and
+[paired run instructions](evals/README.md#paired-web-baselines).
+
 ## Setup
 
 Requires Python 3.11 or newer.
@@ -96,7 +129,8 @@ configuration and `HF_TOKEN`.
 
 ## File reading
 
-`FileReaderTool` supports `.txt`, `.docx`, `.xlsx`, and `.pptx` files.
+`FileReaderTool` supports `.txt`, `.py`, `.docx`, `.xlsx`, and `.pptx` files.
+Python source is read as plain text without execution.
 Plain-text files preserve spaces, tabs, blank lines, and original line endings.
 Text must be UTF-8 (with or without a BOM), or UTF-16/32 with a BOM.
 PowerPoint output groups text and tables under `Slide: 1`, `Slide: 2`, and so on,
@@ -141,10 +175,10 @@ is required. Enable it for evaluations with:
 uv run --env-file .env python -X utf8 -m evals --model google/gemma-4-31B-it --level 1 --top-n 10 --tools math exa_search web_browse file_reader
 ```
 
-Evaluations share the existing 24-hour search cache, with Exa entries separated
+Evaluations share a 30-day web cache, with Exa entries separated
 from Tavily entries. Direct instances can opt in with
-`ExaSearchTool(cache=WebSearchCache(path))`. The default evaluation tools remain
-`math` and `web_search` (Tavily); select `exa_search` explicitly to use Exa.
+`ExaSearchTool(cache=WebSearchCache(path))`. Select `exa_search` explicitly
+in the tool list to use Exa.
 
 `WebSearchTool` implements `web_search` using the Tavily Search API. Export
 `TAVILY_API_KEY` in your shell, or pass `api_key` to its constructor:
@@ -156,7 +190,7 @@ agent = Agent("Search the web when needed.", client, tools=[WebSearchTool()])
 ```
 
 The tool returns JSON containing source titles, URLs, and relevant snippets.
-Evaluation runs now reuse successful searches for 24 hours through a persistent
+Evaluation runs reuse successful searches and pages for 30 days through a persistent
 SQLite cache at `.runs/cache/web_search.sqlite3`. Directly constructed tools can
 opt in using `WebSearchTool(cache=WebSearchCache(path))`, importing both classes
 from `agent_harness.tools`. See the evaluation guide for cache configuration.
