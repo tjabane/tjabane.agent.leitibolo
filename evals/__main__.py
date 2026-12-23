@@ -10,6 +10,8 @@ from uuid import uuid4
 
 from agent_harness.agent.agent import Agent
 from agent_harness.agent.policy import AgentPolicy
+from agent_harness.llm import ReasoningEffort
+from agent_harness.llm.usage import TokenUsage
 from evals.config import ModelSettings
 
 from .agent_factory import create_agent
@@ -29,7 +31,8 @@ def positive_int(value: str) -> int:
 
 async def run(args: argparse.Namespace) -> int:
     settings: ModelSettings = ModelSettings.from_env(
-        default_model=args.model or "google/gemma-4-31B-it"
+        default_model=args.model or "google/gemma-4-31B-it",
+        reasoning_effort=getattr(args, "reasoning_effort", None),
     )
     model: str = args.model or settings.model
     non_visual: bool = getattr(args, "non_visual", False)
@@ -55,12 +58,14 @@ async def run(args: argparse.Namespace) -> int:
     audit_path: Path = checkpoint_root / "web-audit.jsonl"
     audit_path.touch()
     audit: Audit = Audit(getattr(args, "web_mode", "controlled"), audit_path)
+    usage: TokenUsage = TokenUsage()
     metadata: dict[str, Any] = {
         "web_mode": audit.mode,
         "cache_days": CACHE_DAYS,
         "audit_path": str(audit_path),
         "model": model,
         "provider": settings.provider,
+        "reasoning_effort": settings.reasoning_effort,
         "dataset": "gaia-benchmark/GAIA",
         "split": "validation",
         "level": args.level,
@@ -92,6 +97,7 @@ async def run(args: argparse.Namespace) -> int:
             max_iterations=args.max_iterations,
             max_tokens=args.max_tokens,
             audit=audit,
+            usage=usage,
         )
 
     def checkpoint(index: int, result: EvalResult) -> None:
@@ -128,6 +134,7 @@ async def run(args: argparse.Namespace) -> int:
         on_task_complete=checkpoint,
     )
     metadata["web_audit"] = audit.summary()
+    metadata["token_usage"] = usage.summary()
     destination: Path = save_results(results, args.output_dir, metadata=metadata)
     print(f"Web audit: {audit_path} {metadata['web_audit']['counts']}")
     print(f"Saved results and traces to {destination}", flush=True)
@@ -219,6 +226,12 @@ def main() -> None:
     )
     parser.add_argument("--max-iterations", type=positive_int, default=10)
     parser.add_argument("--max-tokens", type=positive_int, default=2048)
+    parser.add_argument(
+        "--reasoning-effort",
+        type=ReasoningEffort,
+        choices=list(ReasoningEffort),
+        help="Override MODEL_REASONING_EFFORT for the answering model.",
+    )
     parser.add_argument(
         "--concurrency",
         type=positive_int,

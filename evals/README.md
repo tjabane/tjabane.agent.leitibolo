@@ -230,6 +230,31 @@ uv run --env-file .env python -X utf8 -m evals --model gpt-5-mini --max-tokens 8
 The model's completion budget includes reasoning tokens. Hugging Face providers
 use `HF_TOKEN`; `MODEL_PROVIDER` defaults to `auto` for Hugging Face inference.
 
+### Reasoning effort
+
+Set `MODEL_REASONING_EFFORT=high` or pass `--reasoning-effort high` to
+request higher effort from the answering model. The CLI overrides the
+environment. Leaving both unset omits the parameter and preserves provider
+defaults. The value `none` explicitly requests reasoning be disabled.
+
+The CLI accepts `none`, `minimal`, `low`, `medium`, `high`, `xhigh` and
+`max`. Supported values vary by model and provider. Both clients send
+`reasoning_effort` through Chat Completions. A rejected setting surfaces
+as an error without a fallback. The prompt, turn limit, judge and
+`--max-tokens` remain unchanged. Higher effort can leave fewer tokens for
+the final answer when the completion budget includes reasoning.
+
+Checkpoints and final reports store the requested `metadata.reasoning_effort`
+or `null` for the provider default. This records the request only. Verify
+model support before interpreting a run, especially for routed HF models.
+The web comparison requires matching effort settings across both arms.
+
+Final `metadata.token_usage` aggregates returned answering-model completions
+across workers, including output-limit responses. A metric is `null` if
+any response omits it or no completions were returned. Reasoning tokens
+may already be included in output tokens. Exclude judge calls and failed
+requests without a response when reconciling these totals.
+
 ## DeepEval grading
 
 DeepEval runs our local `Answer Match` metric, backed by the versioned policy in

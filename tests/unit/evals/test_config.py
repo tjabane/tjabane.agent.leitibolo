@@ -6,8 +6,25 @@ from unittest.mock import patch
 
 from evals.config import ModelSettings
 
+from agent_harness.llm import ReasoningEffort
+
 
 class ConfigTests(unittest.TestCase):
+    def test_effort_precedence_and_validation(self) -> None:
+        with patch.dict(os.environ, {"MODEL_NAME": "test"}, clear=True):
+            self.assertIsNone(ModelSettings.from_env().reasoning_effort)
+            os.environ["MODEL_REASONING_EFFORT"] = " HIGH "
+            self.assertIs(
+                ModelSettings.from_env().reasoning_effort, ReasoningEffort.HIGH
+            )
+            os.environ["MODEL_REASONING_EFFORT"] = "invalid"
+            with self.assertRaisesRegex(ValueError, "MODEL_REASONING_EFFORT"):
+                ModelSettings.from_env()
+            settings: ModelSettings = ModelSettings.from_env(
+                reasoning_effort=ReasoningEffort.NONE
+            )
+            self.assertIs(settings.reasoning_effort, ReasoningEffort.NONE)
+
     def test_openai_agent_uses_openai_key(self) -> None:
         with patch.dict(
             os.environ,

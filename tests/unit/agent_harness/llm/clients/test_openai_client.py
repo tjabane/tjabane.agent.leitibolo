@@ -22,8 +22,10 @@ from agent_harness.llm import (
     ModelRequest,
     ModelResponse,
     OpenAIModelClient,
+    ReasoningEffort,
     StopReason,
 )
+from agent_harness.llm.usage import TokenUsage
 
 
 def completion(
@@ -124,6 +126,55 @@ class OpenAIModelClientTests(unittest.IsolatedAsyncioTestCase):
         self.constructor.return_value = self.sdk
         self.sdk.chat.completions.create.return_value = completion()
         self.client: OpenAIModelClient = OpenAIModelClient(token="test-key")
+
+    async def test_explicit_effort_and_usage(self) -> None:
+        usage: TokenUsage = TokenUsage()
+        client: OpenAIModelClient = OpenAIModelClient(
+            token="test-key", reasoning_effort=ReasoningEffort.NONE, usage=usage
+        )
+        response: ChatCompletion = completion()
+        response.usage = ChatCompletion.model_validate(
+            {
+                **response.model_dump(),
+                "usage": {
+                    "prompt_tokens": 4,
+                    "completion_tokens": 2,
+                    "total_tokens": 6,
+                    "completion_tokens_details": {"reasoning_tokens": 0},
+                },
+            }
+        ).usage
+        self.sdk.chat.completions.create.return_value = response
+        await client.generate(ModelRequest("Test"))
+        options: dict[str, Any] = self.sdk.chat.completions.create.await_args.kwargs
+        self.assertEqual(options["reasoning_effort"], "none")
+        self.assertEqual(
+            usage.summary(),
+            {
+                "responses": 1,
+                "input_tokens": 4,
+                "output_tokens": 2,
+                "reasoning_tokens": 0,
+            },
+        )
+        usage.record({"prompt_tokens": 2, "completion_tokens": 4})
+        self.assertIsNone(usage.summary()["reasoning_tokens"])
+        self.assertEqual(usage.summary()["output_tokens"], 6)
+
+    async def test_rejected_effort_does_not_fall_back(self) -> None:
+        client: OpenAIModelClient = OpenAIModelClient(
+            token="test-key", reasoning_effort=ReasoningEffort.HIGH
+        )
+
+        class RejectedEffort(ValueError):
+            param: str = "reasoning_effort"
+
+        self.sdk.chat.completions.create.side_effect = RejectedEffort("private")
+        self.assertEqual(
+            await client.generate(ModelRequest("Test")),
+            Err("OpenAI rejected reasoning_effort for this model."),
+        )
+        self.sdk.chat.completions.create.assert_awaited_once()
 
     async def test_gpt5_request_and_structured_verdict(self) -> None:
         schema: dict[str, Any] = {"type": "object", "properties": {}}

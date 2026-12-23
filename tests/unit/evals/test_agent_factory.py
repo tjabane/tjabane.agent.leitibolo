@@ -14,7 +14,7 @@ from evals.prompts import GAIA_PROMPT
 from agent_harness.agent.agent import Agent, AgentResult
 from agent_harness.agent.messages import ModelMessage
 from agent_harness.library.result import Ok
-from agent_harness.llm import ModelResponse, StopReason
+from agent_harness.llm import ModelResponse, ReasoningEffort, StopReason
 from agent_harness.tools import ExaSearchTool, WebSearchTool
 
 
@@ -64,7 +64,12 @@ class AgentFactoryTests(unittest.IsolatedAsyncioTestCase):
             patch("evals.agent_factory.HuggingFaceModelClient") as hf_constructor,
         ):
             async with create_agent(
-                ModelSettings("gpt-5-mini", provider="openai", token="openai-private"),
+                ModelSettings(
+                    "gpt-5-mini",
+                    provider="openai",
+                    token="openai-private",
+                    reasoning_effort=ReasoningEffort.HIGH,
+                ),
                 tool_names=[],
                 max_tokens=8192,
             ) as agent:
@@ -74,7 +79,11 @@ class AgentFactoryTests(unittest.IsolatedAsyncioTestCase):
                     result.context.events[-1].message, ModelMessage("FINAL ANSWER: 3")
                 )
         constructor.assert_called_once_with(
-            model="gpt-5-mini", token="openai-private", max_tokens=8192
+            model="gpt-5-mini",
+            token="openai-private",
+            max_tokens=8192,
+            reasoning_effort=ReasoningEffort.HIGH,
+            usage=None,
         )
         hf_constructor.assert_not_called()
         client.generate.assert_awaited_once()
@@ -148,7 +157,12 @@ class AgentFactoryTests(unittest.IsolatedAsyncioTestCase):
                     )
                     raise RuntimeError("evaluation failed")
         constructor.assert_called_once_with(
-            model="test/model", provider="test", token="private", max_tokens=512
+            model="test/model",
+            provider="test",
+            token="private",
+            max_tokens=512,
+            reasoning_effort=None,
+            usage=None,
         )
         client.__aexit__.assert_awaited_once()
         self.assertIs(client.__aexit__.await_args.args[0], RuntimeError)

@@ -37,6 +37,18 @@ class ModelRequest:
     response_schema: dict[str, Any] | None = None
 
 
+class ReasoningEffort(StrEnum):
+    """Requested reasoning level. Omit the setting for provider defaults."""
+
+    NONE = "none"
+    MINIMAL = "minimal"
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+    XHIGH = "xhigh"
+    MAX = "max"
+
+
 class StopReason(StrEnum):
     """Common generation outcomes supplied by provider clients."""
 
@@ -69,3 +81,4 @@ _STOP_REASON_ERRORS = {
 class ModelResponse:
     stop_reason: StopReason
     messages: list[ModelMessage | ToolCall] = field(default_factory=list)
+    usage: dict[str, int] = field(default_factory=dict, compare=False)

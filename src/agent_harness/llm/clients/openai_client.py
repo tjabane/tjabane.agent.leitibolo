@@ -11,7 +11,14 @@ from openai.types.chat import ChatCompletion
 from agent_harness.agent.messages import ModelMessage, ToolCall, ToolResult, UserMessage
 from agent_harness.library.result import Err, Ok, Result
 
-from ..types import ImageRequest, ModelRequest, ModelResponse, StopReason
+from ..types import (
+    ImageRequest,
+    ModelRequest,
+    ModelResponse,
+    ReasoningEffort,
+    StopReason,
+)
+from ..usage import TokenUsage, completion_usage
 from .model_client import ModelClient, image_description
 
 _STOP_REASONS: dict[str, StopReason] = {
@@ -31,6 +38,8 @@ class OpenAIModelClient(ModelClient):
         *,
         token: str | None = None,
         max_tokens: int = 8192,
+        reasoning_effort: ReasoningEffort | None = None,
+        usage: TokenUsage | None = None,
         timeout: float = 120,
         max_retries: int = 2,
     ) -> None:
@@ -40,6 +49,8 @@ class OpenAIModelClient(ModelClient):
             model: OpenAI model ID.
             token: API key, defaulting to OPENAI_API_KEY.
             max_tokens: Completion budget, including reasoning tokens.
+            reasoning_effort: Optional effort to request on every completion.
+            usage: Optional aggregate for returned completion usage.
             timeout: Per-request timeout in seconds.
             max_retries: SDK retries for transient transport and server errors.
 
@@ -57,6 +68,8 @@ class OpenAIModelClient(ModelClient):
             raise ValueError("Set OPENAI_API_KEY to use an OpenAI model client.")
         self._model: str = model
         self._max_tokens: int = max_tokens
+        self._reasoning_effort: ReasoningEffort | None = reasoning_effort
+        self._usage: TokenUsage | None = usage
         self._client: AsyncOpenAI = AsyncOpenAI(
             api_key=resolved_token, timeout=timeout, max_retries=max_retries
         )
@@ -171,12 +184,21 @@ class OpenAIModelClient(ModelClient):
         Returns:
             A normalized response or a sanitized request error.
         """
+        if self._reasoning_effort is not None:
+            options["reasoning_effort"] = self._reasoning_effort.value
         try:
             response: ChatCompletion = await self._client.chat.completions.create(
                 **options
             )
-            return Ok(_normalize_response(response))
+            counts: dict[str, int] = completion_usage(response.usage)
+            if self._usage is not None:
+                self._usage.record(counts)
+            result: ModelResponse = _normalize_response(response)
+            result.usage = counts
+            return Ok(result)
         except Exception as error:
+            if getattr(error, "param", None) == "reasoning_effort":
+                return Err("OpenAI rejected reasoning_effort for this model.")
             return Err(f"OpenAI request failed: {type(error).__name__}.")
 
 

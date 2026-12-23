@@ -14,7 +14,14 @@ from huggingface_hub.errors import LocalTokenNotFoundError
 from agent_harness.agent.messages import ModelMessage, ToolCall, ToolResult, UserMessage
 from agent_harness.library.result import Err, Ok, Result
 
-from ..types import ImageRequest, ModelRequest, ModelResponse, StopReason
+from ..types import (
+    ImageRequest,
+    ModelRequest,
+    ModelResponse,
+    ReasoningEffort,
+    StopReason,
+)
+from ..usage import TokenUsage, completion_usage
 from .model_client import ModelClient, image_description
 
 _STOP_REASONS = {
@@ -38,6 +45,8 @@ class HuggingFaceModelClient(ModelClient):
         token: str | None = None,
         provider: str = "auto",
         max_tokens: int = 2048,
+        reasoning_effort: ReasoningEffort | None = None,
+        usage: TokenUsage | None = None,
         timeout: float = 60,
         max_retries: int = 2,
         retry_delay: float = 0.5,
@@ -52,7 +61,9 @@ class HuggingFaceModelClient(ModelClient):
         self._client = AsyncInferenceClient(
             model=model, token=token, provider=provider, timeout=timeout
         )
-        self._max_tokens = max_tokens
+        self._max_tokens: int = max_tokens
+        self._reasoning_effort: ReasoningEffort | None = reasoning_effort
+        self._usage: TokenUsage | None = usage
         self._max_retries = max_retries
         self._retry_delay = retry_delay
         self._max_retry_delay = max_retry_delay
@@ -133,6 +144,10 @@ class HuggingFaceModelClient(ModelClient):
                 options: dict[str, Any] = (
                     {"tool_choice": "none"} if tool_choice == "none" else {}
                 )
+                if self._reasoning_effort is not None:
+                    options["extra_body"] = {
+                        "reasoning_effort": self._reasoning_effort.value
+                    }
                 response: ChatCompletionOutput = await self._client.chat_completion(
                     messages=messages,
                     tools=tools or None,
@@ -149,7 +164,14 @@ class HuggingFaceModelClient(ModelClient):
                 continue
 
             try:
-                return Ok(_normalize_response(response))
+                counts: dict[str, int] = completion_usage(
+                    getattr(response, "usage", None)
+                )
+                if self._usage is not None:
+                    self._usage.record(counts)
+                result: ModelResponse = _normalize_response(response)
+                result.usage = counts
+                return Ok(result)
             except Exception as error:
                 return Err(f"{type(error).__name__}: {error}")
 

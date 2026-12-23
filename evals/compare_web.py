@@ -27,6 +27,8 @@ def load_arm(directory: Path, mode: str, reviews: Path | None) -> Record:
     """
     data: Record = json.loads((directory / "results.json").read_text(encoding="utf8"))
     metadata: Record = data["metadata"]
+    # Older baselines omitted the parameter and used provider defaults.
+    metadata.setdefault("reasoning_effort", None)
     if metadata["web_mode"] != mode:
         raise ValueError(f"Expected {mode} run")
     traces: Record = json.loads((directory / "traces.json").read_text(encoding="utf8"))
@@ -92,6 +94,7 @@ def load_arm(directory: Path, mode: str, reviews: Path | None) -> Record:
             for k in (
                 "model",
                 "provider",
+                "reasoning_effort",
                 "dataset",
                 "level",
                 "split",

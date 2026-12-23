@@ -25,6 +25,7 @@ from agent_harness.llm import (
     ImageRequest,
     ModelRequest,
     ModelResponse,
+    ReasoningEffort,
     StopReason,
 )
 
@@ -133,6 +134,17 @@ class HuggingFaceModelClientTests(unittest.IsolatedAsyncioTestCase):
             instructions="Answer the question.",
             messages=[UserMessage(content="What is 2 + 2?")],
         )
+
+    async def test_effort_preserves_tool_choice_and_limits(self) -> None:
+        client: HuggingFaceModelClient = HuggingFaceModelClient(
+            "test/model", reasoning_effort=ReasoningEffort.HIGH
+        )
+        self.request.tool_choice = "none"
+        await client.generate(self.request)
+        options: dict[str, Any] = self.sdk.chat_completion.await_args.kwargs
+        self.assertEqual(options["extra_body"], {"reasoning_effort": "high"})
+        self.assertEqual(options["tool_choice"], "none")
+        self.assertEqual(options["max_tokens"], 2048)
 
     async def test_generate_translates_request_and_successful_response(self) -> None:
         result = await self.client.generate(self.request)
