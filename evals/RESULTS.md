@@ -140,3 +140,193 @@ different model therefore did not guarantee reuse of Gemma's cached searches.
 The cache was functioning, but supplied almost no coverage for GPT-5 mini's
 chosen requests. Cache coverage should be checked before subsequent model
 comparisons, and retrieval availability recorded alongside the scores.
+
+## 2026-12-23 — B03 gained two correct answers over B01
+
+Raw accuracy increased by **4.76 percentage points** on the same 42 non-visual
+GAIA Level 1 validation questions after retrying one failed attachment upload.
+The original B03 run gained 2.38 percentage points. Both comparisons include
+runtime failures in the denominator.
+
+| Configuration | Correct | Raw accuracy | Change vs B01 | Runtime errors |
+| --- | ---: | ---: | ---: | ---: |
+| B01 with four tools | 27/42 | 64.29% | — | 5 |
+| B03 original | 28/42 | 66.67% | +2.38 pp | 5 |
+| B03 with Q8 upload recovered | 29/42 | 69.05% | +4.76 pp | 4 |
+
+B03 replaced math, browsing and file reading with stateful, internet-enabled
+Python in E2B and retained Tavily search. Both runs used `google/gemma-4-31B-it`,
+one worker, ten turns, 2,048 output tokens per request and the same GAIA prompt.
+No planning or reflection instructions were added.
+
+The Q8 upload failed before the model saw the question. Its first model attempt
+after the retry passed. With all uploads verified, B03 gained Q18, Q30, Q47,
+Q49 and Q52 and lost Q2, Q29 and Q51. Attachment accuracy rose from 4/5 to 5/5.
+Both configurations made 128 tool calls. Summed task time rose from 313 to
+652 seconds, excluding the failed upload.
+
+This is one paired comparison. B03's behaviour and integrity review is pending.
+Direct Python requests bypassed the search filter. Excluding the six questions
+where either run saw the known Who_and_When source left B01 at 24/36 and B03
+at 26/36. See the [research notebook](HYPOTHESES.md) for run IDs and review notes.
+
+## 2026-12-23 — B04 with code-first guidance and five workers
+
+B04 scored **31/42 (73.81%)**, up 4.76 percentage points from B03 with
+verified uploads. It gained Q2, Q6 and Q37 and lost Q47. All five attachment
+questions passed. Q39 reached the ten-turn limit. The other ten misses
+were wrong answers.
+
+| Metric | B03 | B04 |
+| --- | ---: | ---: |
+| Correct | 29/42 | 31/42 |
+| Runtime errors | 4 | 1 |
+| Questions using Python | 12 | 18 |
+| Questions using both tools | 2 | 7 |
+| Potential repeats / total calls | 4/128 | 2/138 |
+| Summed task seconds | 652 | 466 |
+| Workers | 1 | 5 |
+
+B04 prepended code-first guidance to the same GAIA instructions and used
+five workers. The model, provider, turn and token limits, tools and task order
+matched B03. Wall time was about 120 seconds. The two changes and run-to-run
+variation limit attribution to the prompt alone. Excluding Q39, Q41, Q42,
+Q46, Q47 and Q51 where either arm saw Who_and_When material gives B03
+26/36 and B04 29/36. These are raw scores pending integrity and behaviour review.
+
+Run `20261223T161902025641Z-1e2cd2f169334a818e91f1faff12441c` under
+`.runs/b04/` includes the trace viewer, comparison.csv and generated Python.
+
+## 2026-12-23 — B05 with high reasoning and 8,192 output tokens
+
+B05 scored **30/42 (71.43%)**, one fewer correct than B04 (31/42, 73.81%).
+Both used five workers, the same code-first prompt, model, two tools, task
+order and ten-turn limit. B05 changed both effort and the per-request
+output limit. A single paired run cannot isolate the effect of either change.
+
+| Measure | B04 | B05 |
+| --- | ---: | ---: |
+| Correct attachment answers | 5/5 | 3/5 |
+| Wrong answers | 10 | 8 |
+| Runtime errors | 1 | 4 |
+| Python calls | 46 | 29 |
+| Tavily calls | 92 | 119 |
+| Questions using Python | 18 | 11 |
+| Questions using both tools | 7 | 5 |
+| Potential repeats | 2 | 3 |
+| Input tokens | 737,327 | 996,057 |
+| Output tokens | 30,838 | 154,597 |
+| Reported reasoning tokens | 0 | 133,682 |
+| Approximate wall seconds | 120 | 246 |
+
+B05 gained Q3, Q16, Q29 and Q51 and lost Q6, Q23, Q25, Q37 and Q46.
+All five uploads verified. Q23 returned an unexecuted code block. Q25 counted
+literal mentions instead of slides naming crustaceans. Q7, Q39, Q42 and Q46
+used all ten turns. No output-limit errors occurred.
+
+Excluding Q13, Q39, Q42, Q47 and Q51 where either of these two runs saw
+Who_and_When material gives 30/37 for B04 and 28/37 for B05. This paired
+subset differs from the B03 comparison. Full integrity review remains pending.
+
+Run `20261223T163056057985Z-3de47001b8a246ddbc25ba512ce99be9` under
+`.runs/b05/` contains the trace viewer, comparison.csv and generated Python.
+Reproduce with `uv run --env-file .env python -X utf8 -m evals --b04 --reasoning-effort high --max-tokens 8192 --concurrency 5 --output-dir .runs/b05`.
+
+## 2026-12-23 — B06 with a 15-turn limit
+
+B06 scored **32/42 (76.19%)**, up two correct answers and 4.76 percentage
+points from B05. The run used the B04 prompt, high reasoning, 8,192 output
+tokens and five workers. The only configuration change from B05 was
+`--max-iterations 15`. The default remains ten.
+
+| Measure | B05 | B06 |
+| --- | ---: | ---: |
+| Correct | 30/42 | 32/42 |
+| Attachment questions correct | 3/5 | 5/5 |
+| Runtime errors | 4 | 4 |
+| Tool calls | 148 | 185 |
+| Potential repeats | 3 | 8 |
+| Input tokens | 996,057 | 1,465,069 |
+| Output tokens | 154,597 | 231,138 |
+| Reported reasoning tokens | 133,682 | 199,856 |
+| Approximate wall seconds | 246 | 340 |
+
+B06 gained Q1, Q23, Q25, Q39 and Q46 and lost Q3, Q49 and Q50.
+Only Q39 (turn 13) and Q52 (turn 12) were correct after ten turns.
+Q52 already passed in B05. Q32 was wrong on turn 12. Q7, Q42 and Q50
+each made 15 searches without a final answer. Q49 hit the output limit.
+All five uploads were verified.
+
+Excluding Q13, Q39, Q41, Q42, Q47 and Q51 where either arm saw
+Who_and_When material leaves 27/36 for B05 and 28/36 for B06.
+These are raw scores pending behaviour and integrity review.
+One run per setting gives limited evidence for attributing gains to the cap.
+
+Run `20261223T163902295814Z-4b300ae4371a47068527b096030751f7` under
+`.runs/b06/` contains the trace viewer, comparison.csv and generated Python.
+Reproduce with `uv run --env-file .env python -X utf8 -m evals --b04 --reasoning-effort high --max-tokens 8192 --max-iterations 15 --concurrency 5 --output-dir .runs/b06`.
+
+## 2026-12-23 — B07 with default reasoning and 20 turns
+
+B07 scored **30/42 (71.43%)**, one fewer correct than B04 (31/42, 73.81%).
+Both runs used the same 42 questions, model, provider, code-first prompt,
+two tools, 2,048 output tokens and five workers. Only the turn limit and
+its corresponding prompt reminder changed. The default remains ten turns.
+
+| Measure | B04 | B07 |
+| --- | ---: | ---: |
+| Correct attachment answers | 5/5 | 5/5 |
+| Wrong answers | 10 | 12 |
+| Runtime errors | 1 | 0 |
+| Python calls | 46 | 46 |
+| Tavily calls | 92 | 114 |
+| Potential repeats | 2 | 1 |
+| Input tokens | 737,327 | 1,219,099 |
+| Output tokens | 30,838 | 31,417 |
+| Approximate wall seconds | 120 | 145 |
+
+B07 gained Q29 and Q47 and lost Q6, Q24 and Q37. Four questions went
+beyond ten turns. Q29 passed on turn 16 and Q50 passed on turn 13.
+Q50 already passed in B04. Q32 and Q42 missed on turns 13 and 14.
+All five uploads verified. Excluding Q13, Q39, Q41, Q42, Q46, Q47 and
+Q51 where either arm saw Who_and_When material leaves B04 at 28/35
+and B07 at 26/35. These are raw scores pending integrity and behaviour review.
+
+Run `20261223T164350791453Z-bdec68252edc4b1c8174cc271e717d47` under
+`.runs/b07/` includes the trace viewer, comparison.csv and generated Python.
+With MODEL_REASONING_EFFORT unset, reproduce with
+`uv run --env-file .env python -X utf8 -m evals --b04 --model google/gemma-4-31B-it --max-tokens 2048 --max-iterations 20 --concurrency 5 --output-dir .runs/b07`.
+
+## 2026-12-23 — B08 with high reasoning and 20 turns
+
+B08 scored **29/42 (69.05%)**, three fewer correct than B06 (32/42,
+76.19%). Both used the B04 prompt, high reasoning, 8,192 output tokens
+and five workers. Only the turn limit and its prompt reminder changed.
+B07 used 20 turns with default reasoning and 2,048 tokens and scored 30/42.
+
+| Measure | B06 | B08 |
+| --- | ---: | ---: |
+| Correct attachment answers | 5/5 | 3/5 |
+| Wrong answers | 6 | 11 |
+| Runtime errors | 4 | 2 |
+| Python calls | 36 | 37 |
+| Tavily calls | 149 | 145 |
+| Potential repeats | 8 | 9 |
+| Input tokens | 1,465,069 | 1,841,046 |
+| Output tokens | 231,138 | 206,257 |
+| Reported reasoning tokens | 199,856 | 175,265 |
+| Approximate wall seconds | 340 | 347 |
+
+B08 gained Q49 and Q50 and lost Q1, Q2, Q8, Q25 and Q51. Both gains
+finished within 15 turns. Q46 passed on turn 16 after passing in B06
+on turn 10. Q7 missed on turn 20 and Q42 exhausted all 20 turns.
+Q2 hit the output limit. All five attachment uploads verified.
+
+Excluding Q41, Q42, Q46, Q47 and Q51 where either run saw Who_and_When
+material leaves B06 at 29/37 and B08 at 27/37. These are raw results
+pending integrity and behaviour review. The paired runs do not establish
+a causal effect of increasing the turn limit.
+
+Run `20261223T165201686034Z-c6618fa821cc4bd2b92e3019533ae0cf` under
+`.runs/b08/` includes the trace viewer, comparison.csv and generated Python.
+Reproduce with `uv run --env-file .env python -X utf8 -m evals --b04 --model google/gemma-4-31B-it --reasoning-effort high --max-tokens 8192 --max-iterations 20 --concurrency 5 --output-dir .runs/b08`.

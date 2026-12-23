@@ -18,7 +18,7 @@ from .agent_factory import create_agent
 from .evaluator import EvalResult, evaluate
 from .gaia import GaiaTask, load_non_visual_tasks, load_tasks
 from .observations import CACHE_DAYS, Audit
-from .prompts import GAIA_PROMPT
+from .prompts import B04_PREFIX, GAIA_PROMPT
 from .report import save_results, summarize_results
 
 
@@ -30,6 +30,12 @@ def positive_int(value: str) -> int:
 
 
 async def run(args: argparse.Namespace) -> int:
+    b03: bool = getattr(args, "b03", False)
+    b04: bool = getattr(args, "b04", False)
+    use_sandbox: bool = b03 or b04
+    instructions: str = f"{B04_PREFIX}\n\n{GAIA_PROMPT}" if b04 else GAIA_PROMPT
+    if use_sandbox:
+        args.tools = ["web_search", "run_python"]
     settings: ModelSettings = ModelSettings.from_env(
         default_model=args.model or "google/gemma-4-31B-it",
         reasoning_effort=getattr(args, "reasoning_effort", None),
@@ -73,10 +79,12 @@ async def run(args: argparse.Namespace) -> int:
         "exclude_attachments": args.exclude_attachments,
         "non_visual": non_visual,
         "tools": args.tools,
+        "b03": b03,
+        "b04": b04,
         "max_iterations": args.max_iterations,
         "max_tokens": args.max_tokens,
         "instructions": AgentPolicy().amend_instructions(
-            GAIA_PROMPT, args.max_iterations
+            instructions, args.max_iterations
         ),
         "evaluation_framework": "deepeval",
         "judge_model": args.judge_model,
@@ -94,6 +102,9 @@ async def run(args: argparse.Namespace) -> int:
         return create_agent(
             replace(settings, model=model),
             tool_names=args.tools,
+            instructions=instructions,
+            stateful_python=use_sandbox,
+            python_internet=use_sandbox,
             max_iterations=args.max_iterations,
             max_tokens=args.max_tokens,
             audit=audit,
@@ -188,6 +199,17 @@ async def run(args: argparse.Namespace) -> int:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run GAIA validation evaluations.")
+    experiment: argparse._MutuallyExclusiveGroup = parser.add_mutually_exclusive_group()
+    experiment.add_argument(
+        "--b04",
+        action="store_true",
+        help="Use B03 tools with code-first guidance before the GAIA prompt.",
+    )
+    experiment.add_argument(
+        "--b03",
+        action="store_true",
+        help="Use Tavily and a fresh internet-enabled Python sandbox per task.",
+    )
     parser.add_argument("--level", type=int, choices=(1, 2, 3), default=1)
     parser.add_argument(
         "--top-n",
@@ -247,10 +269,20 @@ def main() -> None:
     parser.add_argument(
         "--tools",
         nargs="*",
-        choices=("math", "web_search", "exa_search", "web_browse", "file_reader"),
+        choices=(
+            "math",
+            "run_python",
+            "run_shell",
+            "web_search",
+            "exa_search",
+            "web_browse",
+            "file_reader",
+        ),
         default=None,
     )
     args: argparse.Namespace = parser.parse_args()
+    if (args.b03 or args.b04) and args.tools is not None:
+        parser.error("The selected experiment already uses web_search and run_python.")
     if args.non_visual and args.level != 1:
         parser.error("--non-visual requires --level 1")
     args.non_visual = (

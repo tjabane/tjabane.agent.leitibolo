@@ -18,6 +18,7 @@ from deepeval.test_case import ToolCall as EvalToolCall
 from agent_harness.agent.agent import Agent, AgentResult
 from agent_harness.agent.messages import ToolCall, ToolResult
 from agent_harness.library.result import Err, Ok
+from agent_harness.tools import PythonTool
 
 from .gaia import GaiaTask
 from .metrics import AnswerMatchMetric, semantic_correctness
@@ -118,7 +119,15 @@ async def _run_tasks(
 
 async def _run_task(task: GaiaTask, agent: Agent) -> EvalResult:
     """Send the question and local attachment path; keep references for scoring."""
-    if task.file_name or task.file_path:
+    python: PythonTool | None = next(
+        (
+            tool
+            for tool in agent.tools
+            if isinstance(tool, PythonTool) and tool.session.stateful
+        ),
+        None,
+    )
+    if (task.file_name or task.file_path) and python is None:
         if not any(tool.definition.name == "file_reader" for tool in agent.tools):
             return EvalResult(
                 task, None, None, 0.0, "Attachments require the file_reader tool."
@@ -133,18 +142,24 @@ async def _run_task(task: GaiaTask, agent: Agent) -> EvalResult:
                     f"Download the attachment and set file_path to its local path: "
                     f"{task.file_path or task.file_name}"
                 )
-            attachment: str = json.dumps(
-                {
-                    "file_name": task.file_name,
-                    "file_path": str(Path(task.file_path).resolve()),
-                },
-                ensure_ascii=False,
-            )
-            query += (
-                "\n\nAttached file (local path): "
-                + attachment
-                + "\nUse the file_reader tool to inspect this attachment."
-            )
+            if python is not None:
+                remote: str = await asyncio.to_thread(
+                    python.stage_file, Path(task.file_path)
+                )
+                query += f"\n\nAttached file in the Python sandbox: {remote}"
+            else:
+                attachment: str = json.dumps(
+                    {
+                        "file_name": task.file_name,
+                        "file_path": str(Path(task.file_path).resolve()),
+                    },
+                    ensure_ascii=False,
+                )
+                query += (
+                    "\n\nAttached file (local path): "
+                    + attachment
+                    + "\nUse the file_reader tool to inspect this attachment."
+                )
         run: AgentResult = await agent.run(query=query)
     except Exception as error:
         return EvalResult(
@@ -154,6 +169,9 @@ async def _run_task(task: GaiaTask, agent: Agent) -> EvalResult:
             perf_counter() - started,
             f"{type(error).__name__}: {error}",
         )
+    finally:
+        if python is not None:
+            await asyncio.to_thread(python.close)
     duration = perf_counter() - started
 
     if isinstance(run.result, Err):

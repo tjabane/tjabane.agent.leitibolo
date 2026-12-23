@@ -154,3 +154,49 @@ Record regressions on previously accepted tasks as well as gains.
 - Correct, accepted, unresolved, integrity findings and paired regressions
 - Tool calls, cache hits/misses, task seconds, token usage if available
 - Evidence links, limitations, decision and next test
+
+### Redundant calls baseline
+
+Offline review of B01 on 23 December 2026 flagged 5 of 128 tool calls
+(3.91%) across 42 traces. Arithmetic repeated on Q1 and Q8, Q23 repeated
+two file reads, and Q46 repeated a web search. The Tavily and Python
+playground run `b0ab4911-da4d-43e6-bed7-7bf77e54b9f5` flagged 0/3 on Q1
+versus B01's 1/4. Both missed the requested answer units. Compare matched
+runs on flagged calls, total calls and accepted answers before attributing
+any change to tool selection.
+
+### B03 on 23 December 2026
+
+B03 used Tavily and internet-enabled stateful Python on the same 42 task
+IDs in the same order as B01. Model, provider, prompt, turn limit, token
+limit and worker count matched. Only Tavily observations were filtered.
+The harness uploaded each attachment and verified the bytes before asking
+the question. No planning or reflection instruction was added.
+
+The initial run `20261223T160639850988Z-c42dfe82fd7547f0a576f1081c124744`
+scored 28/42 including a pre-model E2B upload failure on Q8. Its first model
+attempt in `20261223T155942901158Z-cfe1ace3844d4045b9ab3695017ca6cb` passed.
+The combined local report is in `.runs/b03-reviewed-uploads/`. It retains
+the upload error in metadata. No model answers were retried for grading.
+
+| Measure | B01 | B03 with verified uploads |
+|---|---:|---:|
+| Raw correct | 27/42 | 29/42 |
+| Attachment questions correct | 4/5 | 5/5 |
+| Runtime errors | 5 | 4 |
+| Tool calls | 128 | 128 |
+| Potential repeats | 5 | 4 |
+| Total task seconds, rounded | 313 | 652 |
+
+B03 gained Q18, Q30, Q47, Q49 and Q52 and lost Q2, Q29 and Q51.
+The model made 35 Python calls across 12 questions and 93 searches.
+It used both tools on Q1 and Q29. Neither passed. Q52 reused a dataframe
+across calls but repeated a calculation. On Q32 it searched six times
+without using Python. These observations limit the evidence for code-based
+planning. The time comparison excludes the failed upload and includes
+provider latency and cache effects.
+
+The Who_and_When source appeared in one or both arms on Q39, Q41, Q42,
+Q46, Q47 and Q51. Excluding these six from both arms yields 24/36 for B01
+and 26/36 for B03. This sensitivity check only covers a known source.
+Behaviour and integrity review for B03 remain pending.

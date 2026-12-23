@@ -2,8 +2,8 @@
 /* All untrusted trace and source content is rendered with textContent. */
 /** @typedef {{message: Record<string, any>, timestamp?: string, event_id?: string}} TraceEvent */
 /** @typedef {{task_id: string, context_run_id?: string|null, events: TraceEvent[]|null}} Trace */
-/** @typedef {{task: Record<string, any>, answer?: string|null, correct?: boolean|null, duration_seconds?: number, error?: string|null, grading_error?: string|null, metrics?: any[]}} Result */
-/** @typedef {{report: {run_id: string, created_at?: string, metadata: Record<string, any>, results: Result[]}, traces: {traces: Trace[]}}} Data */
+/** @typedef {{task: Record<string, any>, answer?: string|null, correct?: boolean|null, duration_seconds?: number, error?: string|null, grading_error?: string|null, metrics?: any[], tool_redundancy?: {total:number, redundant:number, flags:{tool:string,event:number,repeats:number}[]}|null}} Result */
+/** @typedef {{report: {run_id: string, created_at?: string, tool_redundancy?: {total:number, redundant:number}, metadata: Record<string, any>, results: Result[]}, traces: {traces: Trace[]}}} Data */
 /** @type {Data} */
 const data = JSON.parse(document.getElementById('trace-data')?.textContent || '{}');
 /** @type {number} */ let selected = 0;
@@ -86,10 +86,12 @@ function eventCard(event, result, start) {
   /** @type {boolean} */ const failed = outcome && Object.hasOwn(outcome, 'error');
   /** @type {HTMLDetailsElement} */ const card = document.createElement('details');
   card.className = 'event';
-  card.open = Boolean(failed || message.type === 'model_message');
+  /** @type {boolean} */ const python = tool && message.name === 'run_python' && typeof message.arguments?.code === 'string';
+  /** @type {boolean} */ const shell = tool && message.name === 'run_shell' && typeof message.arguments?.command === 'string';
+  card.open = Boolean(python || shell || failed || message.type === 'model_message');
   /** @type {HTMLElement} */ const summary = node('summary');
   /** @type {string} */ const title = tool ? message.name : ({user_message:'Question', model_message:'Model response', tool_result:'Unpaired tool result'})[message.type] || message.type;
-  /** @type {string} */ const preview = tool ? pretty(message.arguments?.query ?? message.arguments?.url ?? message.arguments?.expression ?? message.arguments) : pretty(message.content ?? outcome);
+  /** @type {string} */ const preview = tool ? pretty(message.arguments?.code ?? message.arguments?.command ?? message.arguments?.query ?? message.arguments?.url ?? message.arguments?.expression ?? message.arguments) : pretty(message.content ?? outcome);
   summary.append(node('span', elapsed(event, start), 'stamp'), node('span', title, 'event-title'), node('span', preview.replace(/\s+/g, ' '), 'event-preview'));
   if (tool) {
     /** @type {string} */ let timing = result ? (failed ? 'Error' : 'Returned') : 'No recorded result';
@@ -99,10 +101,13 @@ function eventCard(event, result, start) {
   }
   /** @type {HTMLElement} */ const body = node('div', '', 'event-body');
   if (tool) {
-    block(body, 'Arguments', pretty(message.arguments));
+    if (python) body.append(node('div', 'Python', 'label'), node('pre', message.arguments.code));
+    else if (shell) body.append(node('div', 'Bash', 'label'), node('pre', message.arguments.command));
+    else block(body, 'Arguments', pretty(message.arguments));
     body.append(node('div', 'Result', 'label'));
     if (!result) body.append(node('p', 'No result was recorded for this call.', 'muted'));
     else if (failed) body.append(node('div', pretty(outcome.error), 'error-box'));
+    else if (python || shell) body.append(node('pre', pretty(outcome?.value)));
     else output(body, outcome?.value);
   } else if (message.type === 'tool_result') {
     if (failed) body.append(node('div', pretty(outcome.error), 'error-box'));
@@ -129,6 +134,18 @@ function renderDetail() {
     answer.append(node('h3', pair[0]), node('p', pretty(pair[1]))); answers.append(answer);
   }
   detail.append(answers);
+  if (row.tool_redundancy) {
+    const {total, redundant, flags} = row.tool_redundancy;
+    detail.append(node('p', `Potentially redundant calls: ${redundant} of ${total}`, 'note'));
+    flags.forEach(({tool, event, repeats}) => {
+      detail.append(node('p', `${tool}: event ${event} repeats event ${repeats}`, 'note'));
+    });
+  }
+  if (metadata.system_prompt) {
+    /** @type {HTMLDetailsElement} */ const prompt = document.createElement('details');
+    prompt.append(node('summary', 'System prompt'), node('pre', metadata.system_prompt));
+    detail.append(prompt);
+  }
   if (row.error || row.grading_error) detail.append(node('div', row.error || row.grading_error || '', 'error-box'));
   /** @type {HTMLElement} */ const toolbar = node('div', '', 'toolbar');
   toolbar.append(node('h3', 'Recorded timeline'));
@@ -194,6 +211,10 @@ if (runMeta) runMeta.textContent = [metadata.model, metadata.level ? `Level ${me
 for (category of ['pass', 'fail', 'error', 'unscored']) {
   /** @type {number} */ const count = data.report.results.filter((row) => status(row) === category).length;
   summary?.append(node('span', `${count} ${statusLabel(category).toLowerCase()}`, `stat ${category}`));
+}
+if (data.report.tool_redundancy) {
+  const {total, redundant} = data.report.tool_redundancy;
+  summary?.append(node('span', `${redundant}/${total} potential repeats`, 'stat'));
 }
 search.addEventListener('input', () => { renderList(); renderDetail(); });
 filter.addEventListener('change', () => { renderList(); renderDetail(); });

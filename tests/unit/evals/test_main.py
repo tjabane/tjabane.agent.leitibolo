@@ -11,13 +11,56 @@ from unittest.mock import AsyncMock, patch
 
 from evals.__main__ import main
 from evals.gaia import GaiaTask
+from evals.prompts import B04_PREFIX, GAIA_PROMPT
 
 from agent_harness.agent.messages import ModelMessage
 from agent_harness.library.result import Err, Ok
-from agent_harness.llm import ModelResponse, StopReason
+from agent_harness.llm import ModelRequest, ModelResponse, StopReason
 
 
 class EvalsCliTests(unittest.TestCase):
+    def test_b04_only_prepends_guidance_to_b03(self) -> None:
+        task: GaiaTask = GaiaTask("id", "Add two and two.", 1, "4", "", "", None)
+        prompts: dict[str, str] = {}
+        flag: str
+        directory: str
+        for flag in ("--b03", "--b04"):
+            client: AsyncMock = AsyncMock()
+            client.__aenter__.return_value = client
+            client.generate.return_value = Ok(
+                ModelResponse(StopReason.COMPLETED, [ModelMessage("FINAL ANSWER: 4")])
+            )
+            with (
+                TemporaryDirectory() as directory,
+                patch.dict(
+                    os.environ, {"MODEL_PROVIDER": "auto", "TAVILY_API_KEY": "test"}
+                ),
+                patch("sys.argv", ["evals", flag, "--output-dir", directory]),
+                patch("evals.__main__.load_non_visual_tasks", return_value=[task]),
+                patch(
+                    "evals.agent_factory.HuggingFaceModelClient", return_value=client
+                ),
+                redirect_stdout(io.StringIO()),
+            ):
+                with self.assertRaises(SystemExit) as exit_result:
+                    main()
+                self.assertEqual(exit_result.exception.code, 0)
+                request: ModelRequest = client.generate.await_args.args[0]
+                prompts[flag] = request.instructions
+                self.assertEqual(request.messages[0].content, task.question)
+                self.assertEqual(
+                    [t.name for t in request.tools], ["web_search", "run_python"]
+                )
+                report: Path = next(Path(directory).glob("*/results.json"))
+                self.assertEqual(
+                    json.loads(report.read_text(encoding="utf-8"))["metadata"][
+                        "instructions"
+                    ],
+                    request.instructions,
+                )
+        self.assertTrue(prompts["--b03"].startswith(GAIA_PROMPT))
+        self.assertEqual(prompts["--b04"], B04_PREFIX + "\n\n" + prompts["--b03"])
+
     def test_non_visual_defaults(self) -> None:
         runner: AsyncMock
         with (

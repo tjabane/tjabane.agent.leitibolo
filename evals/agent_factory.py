@@ -1,5 +1,6 @@
 """Create configured agents and manage their model client lifetime."""
 
+import asyncio
 from collections.abc import AsyncGenerator, Iterable
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -13,6 +14,9 @@ from agent_harness.tools import (
     ExaSearchTool,
     FileReaderTool,
     MathTool,
+    PythonTool,
+    SandboxSession,
+    ShellTool,
     WebBrowseTool,
     WebSearchTool,
 )
@@ -61,6 +65,8 @@ async def create_agent(
     *,
     instructions: str = GAIA_PROMPT,
     tool_names: Iterable[str] = ("math", "web_search"),
+    stateful_python: bool = False,
+    python_internet: bool = False,
     max_iterations: int = 10,
     max_tokens: int = 2048,
     web_search_cache_path: str | Path | None = ".runs/cache/web_search.sqlite3",
@@ -73,6 +79,8 @@ async def create_agent(
         settings: Hosted model settings.
         instructions: Base instructions for the agent.
         tool_names: Names of tools to enable.
+        python_internet: Allow outbound connections from E2B sandboxes.
+        stateful_python: Share E2B files and Python state during the agent context.
         max_iterations: Maximum model turns per task.
         max_tokens: Output token limit per model request.
         web_search_cache_path: Persistent cache location, or None to disable it.
@@ -92,6 +100,8 @@ async def create_agent(
 
     tool_types: dict[str, type[Tool]] = {
         "math": MathTool,
+        "run_python": PythonTool,
+        "run_shell": ShellTool,
         "web_search": WebSearchTool,
         "exa_search": ExaSearchTool,
         "web_browse": WebBrowseTool,
@@ -103,8 +113,15 @@ async def create_agent(
         if name not in tool_types:
             raise ValueError(f"Unknown tool: {name!r}.")
     tools: list[Tool] = []
+    session: SandboxSession = SandboxSession(
+        stateful=stateful_python, internet=python_internet
+    )
     for name in names:
-        if name in WEB_TOOLS:
+        if name == "run_python":
+            tools.append(PythonTool(session=session))
+        elif name == "run_shell":
+            tools.append(ShellTool(session=session))
+        elif name in WEB_TOOLS:
             cache: EvaluationCache | None = (
                 EvaluationCache(web_search_cache_path, name, audit)
                 if web_search_cache_path is not None
@@ -118,10 +135,14 @@ async def create_agent(
     client: HuggingFaceModelClient | OpenAIModelClient
     async with _create_model_client(settings, max_tokens, usage) as client:
         policy: AgentPolicy = AgentPolicy()
-        yield Agent(
-            instructions=instructions,
-            model_client=client,
-            tools=tools,
-            max_iterations=max_iterations,
-            policy=policy,
-        )
+        try:
+            yield Agent(
+                instructions=instructions,
+                model_client=client,
+                tools=tools,
+                max_iterations=max_iterations,
+                policy=policy,
+            )
+        finally:
+            if session.stateful:
+                await asyncio.to_thread(session.close)
