@@ -8,6 +8,7 @@ from agent_harness.agent.agent import Agent
 from agent_harness.agent.policy import AgentPolicy
 from agent_harness.agent.tool import Tool
 from agent_harness.llm import HuggingFaceModelClient, OpenAIModelClient
+from agent_harness.llm.usage import TokenUsage
 from agent_harness.tools import (
     ExaSearchTool,
     FileReaderTool,
@@ -24,23 +25,31 @@ from .prompts import GAIA_PROMPT
 def _create_model_client(
     settings: ModelSettings,
     max_tokens: int,
+    usage: TokenUsage | None = None,
 ) -> HuggingFaceModelClient | OpenAIModelClient:
     """Select an OpenAI or Hugging Face client from the provider setting.
 
     Args:
         settings: Model ID, provider, and corresponding credential.
         max_tokens: Completion token limit.
+        usage: Optional run-wide completion counters.
 
     Returns:
         A client whose lifetime is managed by the evaluation factory.
     """
     if settings.provider == "openai":
         return OpenAIModelClient(
-            model=settings.model, token=settings.token, max_tokens=max_tokens
+            model=settings.model,
+            token=settings.token,
+            max_tokens=max_tokens,
+            reasoning_effort=settings.reasoning_effort,
+            usage=usage,
         )
     return HuggingFaceModelClient(
         model=settings.model,
         provider=settings.provider,
+        reasoning_effort=settings.reasoning_effort,
+        usage=usage,
         token=settings.token,
         max_tokens=max_tokens,
     )
@@ -56,6 +65,7 @@ async def create_agent(
     max_tokens: int = 2048,
     web_search_cache_path: str | Path | None = ".runs/cache/web_search.sqlite3",
     audit: Audit | None = None,
+    usage: TokenUsage | None = None,
 ) -> AsyncGenerator[Agent, None]:
     """Yield a configured agent and close its client when the caller exits.
 
@@ -67,6 +77,7 @@ async def create_agent(
         max_tokens: Output token limit per model request.
         web_search_cache_path: Persistent cache location, or None to disable it.
         audit: Optional run-wide observation policy and counters.
+        usage: Optional run-wide completion counters.
 
     Yields:
         An agent with the selected tools and model client.
@@ -105,7 +116,7 @@ async def create_agent(
             tools.append(tool_types[name]())
 
     client: HuggingFaceModelClient | OpenAIModelClient
-    async with _create_model_client(settings, max_tokens) as client:
+    async with _create_model_client(settings, max_tokens, usage) as client:
         policy: AgentPolicy = AgentPolicy()
         yield Agent(
             instructions=instructions,

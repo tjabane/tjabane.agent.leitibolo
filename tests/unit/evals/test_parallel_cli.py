@@ -64,16 +64,15 @@ class ParallelCliTests(unittest.IsolatedAsyncioTestCase):
             TemporaryDirectory() as directory,
             patch("evals.__main__.load_tasks", return_value=[task]),
             patch("evals.__main__.evaluate", return_value=[result]),
-            patch(
-                "evals.__main__.ModelSettings.from_env",
-                return_value=ModelSettings("test/model"),
-            ),
+            patch.dict("os.environ", {"MODEL_REASONING_EFFORT": "high"}),
             redirect_stdout(output),
         ):
             self.assertEqual(await run(arguments(directory, 1)), 1)
             report_path: Path = next(Path(directory).glob("*/results.json"))
             report: dict[str, Any] = json.loads(report_path.read_text(encoding="utf-8"))
             self.assertEqual(report["summary"]["grading_errors"], 1)
+            self.assertEqual(report["metadata"]["reasoning_effort"], "high")
+            self.assertIsNone(report["metadata"]["token_usage"]["reasoning_tokens"])
             self.assertEqual(report["summary"]["errors"], 0)
             self.assertEqual(report["summary"]["wrong"], 0)
         self.assertIn("GRADING ERROR: test", output.getvalue())
