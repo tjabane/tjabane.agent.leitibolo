@@ -2,7 +2,7 @@
 
 ## 2026-12-23 | How much does the harness help a fixed model?
 
-**Decision: B01 is the standard for H01–H06.** Use the existing controlled
+**Decision: B01 is the standard for H02–H06.** Use the existing controlled
 run as the reference. B00 is retained for historical comparison. See the
 [handoff](HANDOFF.md) for the next offline review.
 
@@ -16,7 +16,7 @@ behaviour evidence receives no acceptance credit.
 | ID | Web observations | Status | Raw | Accepted | Run ID |
 | --- | --- | --- | --- | --- | --- |
 | B00 | Unrestricted, audit only | Scored | 27/42 | Pending review | `20261223T095535946308Z-39047d6adf1a4f7b8a35cc5871187c77` |
-| B01 | Controlled, remove flagged sources | Scored | 27/42 | Pending review | `20261223T100049169499Z-54702762fead478a81e7b4582f545b7f` |
+| B01 | Controlled, remove flagged sources | Reviewed | 27/42 | 12/42 | `20261223T100049169499Z-54702762fead478a81e7b4582f545b7f` |
 
 **Control hypothesis.** Removing benchmark material from search and browsing
 will reduce observable reliance on published solutions. Raw accuracy may fall.
@@ -29,7 +29,7 @@ Freeze the question IDs and order, Gemma 4 31B IT, provider, prompt, tool set,
 arms close together. Shared cached observations reduce traffic but different
 queries, live updates and model sampling can still change results. Compare
 paired transitions, elapsed task time, tool calls, cache hits and misses.
-Record token usage only when measured. Retain B01 as the reference for H01–H06.
+Record token usage only when measured. Retain B01 as the reference for H02–H06.
 
 The prior [Exa](capabilities/baseline.md) and [Tavily](capabilities/tavily.md)
 reviews cover 20 mixed tasks. Use them for filter development only. Label the
@@ -82,8 +82,56 @@ Only Q18 lost correctness in B01. Replaying the model-visible traces found
 25 matches in B00 and zero in B01 under the same rules. This checks removal
 of detected material only. Queries and retrieved sources differed, B01 reused
 the warm cache, and there was one trial per arm. No causal conclusion about
-accuracy or reliance is warranted. Manual behaviour and integrity review
-remains outstanding. Token usage was unavailable.
+accuracy or reliance is warranted. Token usage was unavailable.
+
+### Matched contamination cohorts, 23 December
+
+The [v1 register](capabilities/contamination_v1.csv) combines audit flags
+and visible Who_and_When results across both baselines. The same 26 tasks
+form the clean cohort in each arm. B00 acceptance awaits behaviour review.
+
+| Cohort | B00 correct | B01 correct | B01 accepted |
+| --- | --- | --- | --- |
+| All | 27/42 (64.3%) | 27/42 (64.3%) | 12/42 (28.6%) |
+| Clean under v1 | 19/26 (73.1%) | 19/26 (73.1%) | 9/26 (34.6%) |
+| Historical risk | 8/16 (50.0%) | 8/16 (50.0%) | 3/16 (18.8%) |
+
+Of 16 questions with risk signals, 12 triggered in both arms, Q13 and
+Q50 only in B00, and Q23 and Q37 only in B01. Audit flags alone recurred
+on 9 of 11 B00 questions. The combined screen recurred on 12 of 14.
+Shared cache entries limit what this says about fresh searches.
+
+Within the clean cohort, B01 gained Q33 and Q46 and lost Q49 and Q52.
+Only 12 of the 26 clean questions carry the web input tag. Both arms
+scored 9/12 on that subset. Differences between cohorts can reflect
+task mix and difficulty. Use the fixed groups to track paired changes.
+
+### B01 offline review, 23 December
+
+The retrospective [worksheet](capabilities/b01.csv) and [report](capabilities/b01.md)
+cover all 42 attempts with outcomes available. Of 27 correct answers, 12
+passed (28.6% of all attempts), four failed and 11 remained unresolved.
+Q8 and Q46 repeated successful calls. Q23 repeated rejected calculations
+and misread house positions. Q24 printed Guava twice including the required
+answer line. Missing observable verification affected ten unresolved successes.
+Q53 left conflicting nationality labels unexplained.
+
+Q3 reached the output limit with only the user message saved. Q37 reached
+it after an unsupported expression and a search. Q32 and Q39 exhausted
+ten turns on searches. Q52 repeated an oversized sum before computing four
+column totals and running out of turns. No partial answer was scored.
+
+Manual inspection found Who_and_When task material on Q39, Q41, Q42,
+Q47 and Q51 despite zero replay matches. Q47 explicitly appealed to benchmark
+details when choosing the dataset's 100 over conflicting enrollment evidence.
+The other four show exposure only. Q13 has unclear provenance. Q23's explicit
+benchmark query returned nothing. Integrity is recorded separately.
+Review B00 independently before comparing reliance. Keep the system prompt
+fixed. Test any filter change separately from harness experiments.
+
+The B01 audit blocked a Who_and_When result on Q25 by task ID. Version 1
+has no rule for that repository or matching question text. Replaying the
+same rules cannot detect sources missed for those reasons.
 
 ### Experiments
 
@@ -92,7 +140,7 @@ Record regressions on previously accepted tasks as well as gains.
 
 | ID | Hypothesis and intervention | Primary measure | Status |
 | --- | --- | --- | --- |
-| H01 | Clearer system instructions improve constraint adherence | Instruction failures on format and unit tasks | Planned |
+| H01 | Clearer system instructions improve constraint adherence | Instruction failures on format and unit tasks | Retired, prompt fixed |
 | H02 | Progress monitoring reduces ineffective retries | Repeated calls and turn exhaustion per task | Planned |
 | H03 | A TODO tool reduces missed dependencies | Planning failures on chain and set tasks | Planned |
 | H04 | Sandboxed CodeAct improves computation | Accepted rate on calculate, probability and optimise tasks | Planned |

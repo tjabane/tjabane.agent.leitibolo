@@ -17,6 +17,30 @@ from evals.behaviour import (
 
 
 class BehaviourTests(unittest.TestCase):
+    def test_frozen_contamination_cohorts(self) -> None:
+        tags: dict[str, Review] = read_csv(BASE / "level_1.csv")
+        register: dict[str, Review] = read_csv(BASE / "contamination_v1.csv")
+        self.assertEqual(len(register), 42)
+        key: str
+        row: Review
+        clean: int = 0
+        for key, row in register.items():
+            self.assertEqual(row["number"], tags[key]["number"])
+            before: bool = bool(int(row["B00_flags"]) or row["B00_who_events"])
+            after: bool = bool(int(row["B01_flags"]) or row["B01_who_events"])
+            self.assertEqual(row["cohort"], "risk" if before or after else "clean")
+            self.assertEqual(
+                row["recurrence"],
+                {
+                    (True, True): "both",
+                    (True, False): "B00",
+                    (False, True): "B01",
+                    (False, False): "none",
+                }[before, after],
+            )
+            clean += int(row["cohort"] == "clean")
+        self.assertEqual(clean, 26)
+
     def test_review_precedence(self) -> None:
         cells: Review = dict.fromkeys(DIMENSIONS, "na::No opportunity")
         self.assertEqual(classify(cells, 1)[0], "unresolved")
@@ -49,6 +73,7 @@ class BehaviourTests(unittest.TestCase):
                 json.dumps({"run_id": "run", "results": [row]}), encoding="utf8"
             )
             self.assertIn("correct | unresolved", report(path, {}))
+            self.assertIn("contamination_v1/risk | 1 | 1 |", report(path, {}))
             with self.assertRaises(ValueError):
                 report(path, {key: cells})
             trace: dict = {"task_id": key, "events": [{"message": "example"}]}

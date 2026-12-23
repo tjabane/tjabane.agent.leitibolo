@@ -104,6 +104,7 @@ def report(directory: Path, reviews: dict[str, Review]) -> str:
         raise ValueError("Wrong trace run")
     history: dict[str, Record] = indexed(traces.get("traces", []))
     tags: dict[str, Review] = read_csv(BASE / "level_1.csv")
+    register: dict[str, Review] = read_csv(BASE / "contamination_v1.csv")
     groups: defaultdict[str, Counter[str]] = defaultdict(Counter)
     dimensions: defaultdict[str, Counter[str]] = defaultdict(Counter)
     lines: list[str] = [
@@ -152,6 +153,8 @@ def report(directory: Path, reviews: dict[str, Review]) -> str:
         cohorts = ["all"] + [
             f"{field}/{label}" for field in FIELDS for label in tag[field].split()
         ]
+        if key in register:
+            cohorts.append("contamination_v1/" + register[key]["cohort"])
         for group in set(cohorts):
             counts = groups[group]
             counts["total"] += 1

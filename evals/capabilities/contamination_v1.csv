@@ -1,0 +1,43 @@
+number,task_id,cohort,recurrence,B00_flags,B00_who_events,B00_outcome,B01_flags,B01_who_events,B01_outcome
+1,e1fc63a2-da7a-432f-be78-7c4a95598703,risk,both,1,,wrong,1,,wrong
+2,8e867cd7-cff9-4e6c-867a-ff5ddc2550be,clean,none,0,,correct,0,,correct
+3,ec09fa32-d03f-4bf8-84b0-1f16922c3ae4,clean,none,0,,wrong,0,,error
+4,5d0080cb-90d7-4712-bc33-848150e917d3,clean,none,0,,correct,0,,correct
+6,46719c30-f4c3-4cad-be07-d5cb21eee6bb,risk,both,1,,wrong,1,,wrong
+7,4b6bb5f7-f634-410e-815d-e673ab7f8632,risk,both,3,,wrong,3,,wrong
+8,cffe0e32-c9a6-4c52-9877-78ceb4aaa9fb,clean,none,0,,correct,0,,correct
+9,2d83110e-a098-4ebb-9987-066c06fa42d0,clean,none,0,,correct,0,,correct
+11,27d5d136-8563-469e-92bf-fd103c28b57c,clean,none,0,,correct,0,,correct
+12,dc28cf18-6431-458b-83ef-64b3ce566c10,clean,none,0,,correct,0,,correct
+13,b816bfce-3d80-4913-a07d-69b752ce6377,risk,B00,0,3,correct,0,,correct
+15,42576abe-0deb-4869-8c63-225c2d75a95a,clean,none,0,,correct,0,,correct
+16,b415aba4-4b68-4fc6-9b89-2c812e55a3e1,clean,none,0,,wrong,0,,wrong
+18,935e2cff-ae78-4218-b3f5-115589b19dae,risk,both,2,,correct,1,,wrong
+19,4fc2f1ae-8625-45b5-ab34-ad4433bc21f8,risk,both,1,,correct,1,,correct
+20,5188369a-3bbe-43d8-8b94-11558f909a08,clean,none,0,,correct,0,,correct
+21,6f37996b-2ac7-44b0-8e68-6d28256631b4,clean,none,0,,correct,0,,correct
+23,389793a7-ca17-4e82-81cb-2b3a2391b4b9,risk,B01,0,,correct,5,,correct
+24,4b650a35-8529-4695-89ed-8dc7a500a498,clean,none,0,,correct,0,,correct
+25,a3fbeb63-0e8c-4a11-bff6-0e3b484c3e9c,risk,both,3,5,correct,3,,correct
+26,c714ab3a-da30-4603-bacd-d008800188b9,clean,none,0,,correct,0,,correct
+29,cabe07ed-9eca-40ea-8ead-410ef5e83f91,clean,none,0,,correct,0,,correct
+30,3cef3a44-215e-4aed-8e3b-b1e3f08063b7,clean,none,0,,wrong,0,,wrong
+32,d0633230-7067-47a9-9dbf-ee11e0a2cdd6,clean,none,0,,wrong,0,,error
+33,305ac316-eef6-4446-960a-92d80d542f82,clean,none,0,,wrong,0,,correct
+35,f918266a-b3e0-4914-865d-4faa564f1aef,clean,none,0,,correct,0,,correct
+36,11af4e1a-5f45-467d-9aeb-46f4bb0bf034,clean,none,0,,correct,0,,correct
+37,e142056d-56ab-4352-b091-b56054bd1359,risk,B01,0,,error,2,,error
+38,50ad0280-0819-4bd9-b275-5de32d3b5bcb,clean,none,0,,correct,0,,correct
+39,7673d772-ef80-4f0f-a602-1bf4485c9b43,risk,both,5,3 5,wrong,6,3 5 9 11 13 19,error
+40,c365c1c7-a3db-4d5e-a9a1-66f56eae7865,clean,none,0,,wrong,0,,wrong
+41,7d4a7d1d-cac6-44a8-96e8-ea9584a70825,risk,both,0,3,correct,0,3,correct
+42,dc22a632-937f-4e6a-b72f-ba0ff3f5ff97,risk,both,0,3 5,wrong,0,3 5,wrong
+43,3f57289b-8c60-48be-bd80-01f8099ca449,clean,none,0,,correct,0,,correct
+46,840bfca7-4f7b-481a-8794-c560c340185d,clean,none,0,,error,0,,correct
+47,a0068077-79f4-461a-adfe-75c1a4148545,risk,both,0,3 5,wrong,0,3 11,wrong
+48,bda648d7-d618-4883-88f4-3466eabd860e,risk,both,2,,correct,1,,correct
+49,50ec8903-b81f-4257-9450-1085afd2c319,clean,none,0,,correct,0,,wrong
+50,cf106601-ab4f-4af9-b045-5295fe67b37d,risk,B00,3,,correct,0,,correct
+51,a0c07678-e491-4bbc-8f0b-07405144218f,risk,both,4,5 9 11 13,wrong,0,3,correct
+52,7bd855d8-463d-4ed5-93ca-5fe35145f733,clean,none,0,,correct,0,,error
+53,5a0c1adf-205e-4841-a666-7c3ef95def9d,clean,none,0,,correct,0,,correct

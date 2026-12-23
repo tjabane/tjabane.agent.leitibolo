@@ -1,6 +1,6 @@
 # Session handoff | 23 December 2026
 
-**Resume with an offline review of B01, including all 27 correct answers.**
+**Resume with an offline review of B00, including all 27 correct answers.**
 Both live baselines are complete. Bandwidth is limited and the saved traces
 are sufficient for the review. No new run is needed to resume.
 
@@ -19,27 +19,20 @@ Keep the control fixed while testing one intervention at a time.
 | B01 controlled | 27 | 10 | 5 | 24 blocked |
 
 Both scored 64.3%. They shared 24 correct answers. The rules found no
-remaining matches on replay of B01. Undetected contamination is still possible.
-Neither 42-task run has a manual acceptance score yet. Earlier 20-question
-reviews in `capabilities/` cover a different cohort.
+remaining matches on replay of B01. Manual review found task material missed by the rules on five tasks.
+B01 accepted 12/42. See the [report](capabilities/b01.md),
+[worksheet](capabilities/b01.csv) and [notebook](HYPOTHESES.md).
 
 ## Next session
 
-1. Open the saved B01 trace viewer and the local worksheet below. Review every
-   attempt using the [rubric](capabilities/README.md). Include positive evidence,
-   failed actions and recovery. A correct answer with an observed violation
-   fails behaviour. Missing evidence stays unresolved. Use one-based event
-   numbers including the user message. Record integrity separately from behaviour.
-2. Check Q3 and Q37 for output limits and Q32, Q39 and Q52 for turn exhaustion.
-   These are original dataset numbers. Join by task ID using the
-   [cohort tags](capabilities/level_1.csv), since the filtered order skips tasks.
-3. Generate the report and record accepted successes out of 42 in the
-   [research notebook](HYPOTHESES.md). Targets are 30 accepted and 34 correct.
-   Review B00 separately to compare reliance across arms.
-4. Before changing the prompt, define H01's success criterion. Compare against
-   B01 on instruction failures, accepted answers, regressions and cost. See
-   [base prompt](prompts.py) and [turn policy](../src/agent_harness/agent/policy.py).
-   Planning, CodeAct, reflection and verification experiments are still pending.
+1. Review B00 separately using the [rubric](capabilities/README.md).
+   Join by task ID and use one-based events including the user message.
+   Keep integrity separate from behaviour. Inspect all 42 attempts.
+2. Generate the B00 report and compare reliance, accepted answers and
+   regressions across arms. Check for Who_and_When material in both.
+3. Compare acceptance using the frozen [risk register](capabilities/contamination_v1.csv).
+   The offline reporter includes both groups. B01 accepted 9/26 clean and
+   3/16 at risk. Keep the system prompt and B01 fixed. H01 is retired.
 
 ## Local artifacts
 
@@ -50,12 +43,12 @@ original results intact. The paired summary is in `.runs/paired-comparison.json`
 ```powershell
 $b = ".runs/B01/20261223T100049169499Z-54702762fead478a81e7b4582f545b7f"
 $a = ".runs/B00/20261223T095535946308Z-39047d6adf1a4f7b8a35cc5871187c77"
-$sheet = ".runs/B01/review.csv"
+$sheet = ".runs/B00/review.csv"
 if (!(Test-Path $sheet)) {
-    .venv/Scripts/python -X utf8 -m evals.behaviour $b --template $sheet
+    .venv/Scripts/python -X utf8 -m evals.behaviour $a --template $sheet
 }
-# Inspect $b/trace.html or $b/traces.json and complete the worksheet.
-.venv/Scripts/python -X utf8 -m evals.behaviour $b --reviews $sheet
+# Inspect $a/trace.html or $a/traces.json and complete the worksheet.
+.venv/Scripts/python -X utf8 -m evals.behaviour $a --reviews $sheet
 .venv/Scripts/python -X utf8 -m evals.compare_web $a $b
 ```
 

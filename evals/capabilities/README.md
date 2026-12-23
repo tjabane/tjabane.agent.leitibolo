@@ -5,6 +5,30 @@ including attachments. Join on `task_id`. The number follows dataset order.
 Keep tags, rationales, reviews and reference answers out of model inputs.
 Freeze the same tags across experiment arms. Record revisions before comparing runs.
 
+## Contamination risk register
+
+[Version 1](contamination_v1.csv) freezes the 42 B00/B01 task IDs from the
+[research notebook](../HYPOTHESES.md). The offline behaviour report joins
+on task ID. All attempts remain in the primary score. Tasks outside the
+register appear in neither contamination group.
+
+For each arm, `flags` counts source occurrences in web-audit.jsonl under
+rules v1. B00 showed these results and B01 blocked them. `who_events` lists
+one-based events in the saved model-visible trace containing
+`Kevin355/Who_and_When`, counting the user message as event 1. A single
+event may contain several sources. The two signals can overlap.
+
+Either signal in either arm puts a question in `risk`. The `recurrence`
+column identifies which arms had signals. `clean` means neither check
+found a signal in either arm. Missed sources and false positives remain
+possible. See the separate integrity worksheet for evidence of reliance.
+The outcome columns record saved results and play no role in grouping.
+
+Keep v1 fixed for paired comparisons. Record new evidence by task ID
+and run ID in the next version, retaining prior signals and documenting
+rule changes. Recalculate both arms together when adopting a new version.
+Keep the register out of model inputs.
+
 ## December 7 baseline
 
 The [report](baseline.md) uses the [manual trace reviews](baseline.csv) for
