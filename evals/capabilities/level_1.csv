@@ -1,0 +1,54 @@
+number,task_id,inputs,skills,structure,checks,rationale
+1,e1fc63a2-da7a-432f-be78-7c4a95598703,web,calculate combine,chain,source units format,Convert pace and distance to requested scale
+2,8e867cd7-cff9-4e6c-867a-ff5ddc2550be,web,filter count,set,coverage,Count distinct qualifying studio releases
+3,ec09fa32-d03f-4bf8-84b0-1f16922c3ae4,prompt,probability optimise,chain,model format,Compare winning chances under stated transitions
+4,5d0080cb-90d7-4712-bc33-848150e917d3,web,extract,direct,source units,Locate reported volume in named paper
+5,a1e91b78-d3d8-4675-bb8d-62741b4b68a6,video,visual count optimise,set,source coverage,Compare simultaneous species across frames
+6,46719c30-f4c3-4cad-be07-d5cb21eee6bb,web,filter combine optimise,chain,coverage,Compare publication histories then identify earliest work
+7,4b6bb5f7-f634-410e-815d-e673ab7f8632,web,extract,direct,source format,Isolate location within the required heading
+8,cffe0e32-c9a6-4c52-9877-78ceb4aaa9fb,docx,deduce filter,set,coverage,Match gifts to interests and resolve unmatched person
+9,2d83110e-a098-4ebb-9987-066c06fa42d0,prompt,language,direct,format,Decode instruction and apply word relation
+10,5cfb274c-0207-4aa7-9575-6ac0bd95d9b2,xlsx,spatial deduce visual,chain,model coverage,Interpret cell fills and test closed route feasibility
+11,27d5d136-8563-469e-92bf-fd103c28b57c,prompt,deduce filter,set,model format,Compare logical equivalences across statements
+12,dc28cf18-6431-458b-83ef-64b3ce566c10,prompt,deduce count calculate,chain,coverage units format,Resolve household overlaps and convert portions to packages
+13,b816bfce-3d80-4913-a07d-69b752ce6377,web,combine extract,chain,source,Resolve journal clue and compare quotations
+14,72e110e7-464c-453c-a309-90a95aed6538,web,visual filter,set,source coverage,Compare flags within dated catalogue subset
+15,42576abe-0deb-4869-8c63-225c2d75a95a,prompt,language deduce,chain,model,Apply word order and inflection rules
+16,b415aba4-4b68-4fc6-9b89-2c812e55a3e1,web,filter combine extract,chain,source coverage format,Exclude articles by content and extract compound
+17,cca530fc-4052-43b2-b130-b30968d8aa44,image,visual spatial deduce,chain,model format,Reconstruct position and validate winning move
+18,935e2cff-ae78-4218-b3f5-115589b19dae,web,combine filter,chain,source,Trace dated log entry to applicable policy
+19,4fc2f1ae-8625-45b5-ab34-ad4433bc21f8,web,filter combine,chain,source coverage,Identify promotion then retrieve nominator
+20,5188369a-3bbe-43d8-8b94-11558f909a08,web,extract,direct,source,Locate attribution for dated entry
+21,6f37996b-2ac7-44b0-8e68-6d28256631b4,prompt,deduce filter,set,coverage format,Inspect all reversed operand pairs
+22,9318445f-fe6a-4e1b-acbf-c68228c9906a,image,visual extract calculate,set,coverage format,Identify relevant fractions and solve examples in order
+23,389793a7-ca17-4e82-81cb-2b3a2391b4b9,txt,spatial optimise,chain,coverage model format,Minimise placements while covering every house
+24,4b650a35-8529-4695-89ed-8dc7a500a498,prompt,deduce,direct,format,Resolve conditional instructions and ignore distractors
+25,a3fbeb63-0e8c-4a11-bff6-0e3b484c3e9c,pptx,filter count,set,coverage,Count distinct matching slides
+26,c714ab3a-da30-4603-bacd-d008800188b9,prompt,deduce count,chain,model,Apply truth conditions to population
+27,9d191bce-651d-4746-be2d-7ef8ecadb9c2,video,speech extract,direct,source,Locate dialogue response
+28,65afbc8a-89ca-4ad5-8d62-355bb401f61d,xlsx,visual spatial deduce,chain,model format,Track constrained movement and read destination colour
+29,cabe07ed-9eca-40ea-8ead-410ef5e83f91,web,extract filter,direct,source format,Locate surname in specified exercise edition
+30,3cef3a44-215e-4aed-8e3b-b1e3f08063b7,prompt,filter language,set,coverage format,Classify items botanically and sort
+31,99c9cc74-fdc8-46c6-8f8d-3ce2d3bfeea3,audio,speech filter,set,coverage format,Separate filling ingredients and normalise names
+32,d0633230-7067-47a9-9dbf-ee11e0a2cdd6,web,filter extract,direct,source format,Identify other matching changelog entry
+33,305ac316-eef6-4446-960a-92d80d542f82,web,combine extract,chain,format,Link actor across two productions
+34,0383a3ee-47a7-41a4-b493-519bdefe0488,video web,visual extract,direct,source,Identify species in named clip
+35,f918266a-b3e0-4914-865d-4faa564f1aef,python,simulate calculate,chain,model,Trace program semantics to final output
+36,11af4e1a-5f45-467d-9aeb-46f4bb0bf034,web,combine calculate,chain,model,Compare encoder depths across architectures
+37,e142056d-56ab-4352-b091-b56054bd1359,prompt,deduce optimise calculate,chain,model coverage,Evaluate guaranteed payoff across legal placements
+38,50ad0280-0819-4bd9-b275-5de32d3b5bcb,prompt,language,direct,format,Segment ordered letters into a sentence
+39,7673d772-ef80-4f0f-a602-1bf4485c9b43,web,filter count combine,chain,source coverage,Rank articles then inspect applicable amendment
+40,c365c1c7-a3db-4d5e-a9a1-66f56eae7865,web,spatial optimise filter,chain,coverage format,Compare birthplace longitudes and sort city names
+41,7d4a7d1d-cac6-44a8-96e8-ea9584a70825,web,extract calculate,chain,source units,Derive elapsed time from matching percentages
+42,dc22a632-937f-4e6a-b72f-ba0ff3f5ff97,web,combine extract,chain,format,Link episode to restaurant and book title
+43,3f57289b-8c60-48be-bd80-01f8099ca449,web,optimise extract,chain,coverage,Rank season walks and retrieve corresponding statistic
+44,23dd907f-1261-4488-b21c-e9185af91d5e,web,visual count,direct,source,Identify stanza from preserved indentation
+45,1f975693-876d-457b-a649-393859e79bf3,audio,speech extract,set,coverage format,Collect assigned pages and order numerically
+46,840bfca7-4f7b-481a-8794-c560c340185d,web,combine extract,chain,source,Follow article reference to author funding statement
+47,a0068077-79f4-461a-adfe-75c1a4148545,web,filter extract,direct,source,Match trial and distinguish actual enrollment
+48,bda648d7-d618-4883-88f4-3466eabd860e,web,extract combine,chain,source format,Resolve specimen repository to city
+49,50ec8903-b81f-4257-9450-1085afd2c319,prompt,spatial deduce filter,chain,model coverage format,Eliminate accounted edge pieces using face constraints
+50,cf106601-ab4f-4af9-b045-5295fe67b37d,web,optimise filter,set,coverage format,Resolve minimum participation and apply tie rule
+51,a0c07678-e491-4bbc-8f0b-07405144218f,web,filter combine,chain,source format,Resolve dated roster neighbours and transliterate surnames
+52,7bd855d8-463d-4ed5-93ca-5fe35145f733,xlsx,filter calculate,set,coverage units format,Exclude beverages and aggregate food revenue
+53,5a0c1adf-205e-4841-a666-7c3ef95def9d,web,filter combine,chain,coverage,Check recipient dates and historical nationalities

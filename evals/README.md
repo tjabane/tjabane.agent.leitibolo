@@ -2,6 +2,9 @@
 
 Recorded benchmark runs are listed in the [evaluation log](RESULTS.md).
 
+See the [Level 1 capability tags and behaviour review guide](capabilities/README.md)
+for reviewing both successful and unsuccessful runs.
+
 Proposed structure: dataset → agent execution → scoring → report.
 The evaluation runner executes our agent, then uses DeepEval to grade its outputs.
 
