@@ -18,7 +18,7 @@ from .agent_factory import create_agent
 from .evaluator import EvalResult, evaluate
 from .gaia import GaiaTask, load_non_visual_tasks, load_tasks
 from .observations import CACHE_DAYS, Audit
-from .prompts import B04_PREFIX, GAIA_PROMPT
+from .prompts import B04_PREFIX, B09_PREFIX, GAIA_PROMPT
 from .report import save_results, summarize_results
 
 
@@ -32,9 +32,13 @@ def positive_int(value: str) -> int:
 async def run(args: argparse.Namespace) -> int:
     b03: bool = getattr(args, "b03", False)
     b04: bool = getattr(args, "b04", False)
-    use_sandbox: bool = b03 or b04
+    b09: bool = getattr(args, "b09", False)
+    use_sandbox: bool = b03 or b04 or b09
     instructions: str = f"{B04_PREFIX}\n\n{GAIA_PROMPT}" if b04 else GAIA_PROMPT
-    if use_sandbox:
+    if b09:
+        instructions = f"{B09_PREFIX}\n\n{GAIA_PROMPT}"
+        args.tools = ["run_python"]
+    elif use_sandbox:
         args.tools = ["web_search", "run_python"]
     settings: ModelSettings = ModelSettings.from_env(
         default_model=args.model or "google/gemma-4-31B-it",
@@ -81,6 +85,7 @@ async def run(args: argparse.Namespace) -> int:
         "tools": args.tools,
         "b03": b03,
         "b04": b04,
+        "b09": b09,
         "max_iterations": args.max_iterations,
         "max_tokens": args.max_tokens,
         "instructions": AgentPolicy().amend_instructions(
@@ -105,6 +110,7 @@ async def run(args: argparse.Namespace) -> int:
             instructions=instructions,
             stateful_python=use_sandbox,
             python_internet=use_sandbox,
+            bridge=b09,
             max_iterations=args.max_iterations,
             max_tokens=args.max_tokens,
             audit=audit,
@@ -201,6 +207,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Run GAIA validation evaluations.")
     experiment: argparse._MutuallyExclusiveGroup = parser.add_mutually_exclusive_group()
     experiment.add_argument(
+        "--b09",
+        action="store_true",
+        help="Expose host web functions inside persistent Python.",
+    )
+    experiment.add_argument(
         "--b04",
         action="store_true",
         help="Use B03 tools with code-first guidance before the GAIA prompt.",
@@ -281,8 +292,8 @@ def main() -> None:
         default=None,
     )
     args: argparse.Namespace = parser.parse_args()
-    if (args.b03 or args.b04) and args.tools is not None:
-        parser.error("The selected experiment already uses web_search and run_python.")
+    if (args.b03 or args.b04 or args.b09) and args.tools is not None:
+        parser.error("The selected experiment already defines its tools.")
     if args.non_visual and args.level != 1:
         parser.error("--non-visual requires --level 1")
     args.non_visual = (

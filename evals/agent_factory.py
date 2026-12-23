@@ -22,6 +22,7 @@ from agent_harness.tools import (
 )
 from evals.config import ModelSettings
 
+from .bridge import BridgePythonTool
 from .observations import WEB_TOOLS, Audit, EvaluationCache, ObservedTool
 from .prompts import GAIA_PROMPT
 
@@ -66,6 +67,7 @@ async def create_agent(
     instructions: str = GAIA_PROMPT,
     tool_names: Iterable[str] = ("math", "web_search"),
     stateful_python: bool = False,
+    bridge: bool = False,
     python_internet: bool = False,
     max_iterations: int = 10,
     max_tokens: int = 2048,
@@ -79,6 +81,7 @@ async def create_agent(
         settings: Hosted model settings.
         instructions: Base instructions for the agent.
         tool_names: Names of tools to enable.
+        bridge: Expose web tools only inside Python.
         python_internet: Allow outbound connections from E2B sandboxes.
         stateful_python: Share E2B files and Python state during the agent context.
         max_iterations: Maximum model turns per task.
@@ -116,7 +119,10 @@ async def create_agent(
     session: SandboxSession = SandboxSession(
         stateful=stateful_python, internet=python_internet
     )
-    for name in names:
+    if bridge and (names != ["run_python"] or not stateful_python):
+        raise ValueError("The bridge requires persistent run_python alone.")
+    nested: dict[str, Tool] = {}
+    for name in (["web_search", "web_browse"] if bridge else names):
         if name == "run_python":
             tools.append(PythonTool(session=session))
         elif name == "run_shell":
@@ -128,9 +134,17 @@ async def create_agent(
                 else None
             )
             tool: Tool = tool_types[name](cache=cache)
-            tools.append(ObservedTool(tool, audit) if audit else tool)
+            if audit:
+                tool = ObservedTool(tool, audit)
+            if bridge:
+                nested[name] = tool
+            else:
+                tools.append(tool)
         else:
             tools.append(tool_types[name]())
+
+    if bridge:
+        tools.append(BridgePythonTool(session, nested))
 
     client: HuggingFaceModelClient | OpenAIModelClient
     async with _create_model_client(settings, max_tokens, usage) as client:

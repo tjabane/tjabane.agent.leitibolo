@@ -330,3 +330,49 @@ a causal effect of increasing the turn limit.
 Run `20261223T165201686034Z-c6618fa821cc4bd2b92e3019533ae0cf` under
 `.runs/b08/` includes the trace viewer, comparison.csv and generated Python.
 Reproduce with `uv run --env-file .env python -X utf8 -m evals --b04 --model google/gemma-4-31B-it --reasoning-effort high --max-tokens 8192 --max-iterations 20 --concurrency 5 --output-dir .runs/b08`.
+
+## 2026-12-23 — B09 host web functions inside Python
+
+B09 scored **31/42 (73.81%)** against the saved B06 **32/42 (76.19%)**.
+Task IDs and order matched across all 42 non-visual Level 1 questions.
+Both used `google/gemma-4-31B-it`, provider `auto`, high reasoning, 15 turns,
+8,192 output tokens per request, five workers and controlled web observations.
+Both retained internet-enabled persistent E2B and verified all five uploads.
+There were no grading errors or unscored tasks.
+
+| Measure | B06 | B09 |
+| --- | ---: | ---: |
+| Correct attachment answers | 5/5 | 4/5 |
+| Wrong answers | 6 | 7 |
+| Runtime errors | 4 | 4 |
+| Model responses | 219 | 225 |
+| Model-facing tool calls | 185 | 185 |
+| Python calls | 36 | 185 |
+| Tavily calls (hits / misses) | 149 (39 / 110) | 187 (37 / 150) |
+| Host browse calls (hits / misses) | 0 | 22 (9 / 13) |
+| Sources blocked | 45 | 47 |
+| Potential repeats / all calls | 8/185 | 25/394 |
+| Input tokens | 1,465,069 | 1,586,505 |
+| Output tokens | 231,138 | 234,911 |
+| Reported reasoning tokens | 199,856 | 204,043 |
+| Total task seconds, rounded | 1,559 | 2,084 |
+| Approximate wall seconds | 340 | 441 |
+
+B09 gained Q32 and Q47 and lost Q1, Q8 and Q51. Q1 returned 17000
+instead of 17 thousand hours. Q8 returned Alex instead of Fred despite
+a verified upload. Q37 and Q49 hit the output limit. Q42 and Q50 used all
+15 turns. Failures count in the denominator. The trace-only change to
+retain partial output on token exhaustion landed after launch.
+
+Only `run_python` was exposed. All 209 child calls had paired results,
+including four browse errors. Repeat flags covered 16 searches, two
+browse calls and seven Python calls. Excluding Q39, Q41, Q42, Q47 and Q51
+where either arm's tool results contained Who_and_When leaves B06 at
+29/37 and B09 at 28/37. This check cannot establish reliance. Raw scores
+await behaviour and integrity review.
+
+The [B06 control](../.runs/b06/20261223T163902295814Z-4b300ae4371a47068527b096030751f7/results.json)
+and [B09 report](../.runs/b09/20261223T171118682872Z-cc0dd697ecab4ca6b45da8230929a5ff/results.json)
+are local. The B09 directory includes traces, viewer, comparison.csv and
+generated Python. Reproduce on the B09 changes to `1c19a1a` with
+`uv run --env-file .env python -X utf8 -m evals --b09 --model google/gemma-4-31B-it --reasoning-effort high --max-tokens 8192 --max-iterations 15 --concurrency 5 --output-dir .runs/b09`.

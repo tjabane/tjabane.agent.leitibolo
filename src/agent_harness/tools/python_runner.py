@@ -93,6 +93,8 @@ class SandboxTool(Tool):
 class PythonTool(SandboxTool):
     """Run Python snippets in E2B."""
 
+    timeout_seconds: int = 20
+
     def stage_file(self, path: Path) -> str:
         """Copy a harness-selected attachment into this question's sandbox.
 
@@ -139,7 +141,7 @@ class PythonTool(SandboxTool):
         return ToolDefinition(
             name="run_python",
             description=(
-                f"Run Python in E2B for up to 20 seconds. {scope}"
+                f"Run Python in E2B for up to {self.timeout_seconds} seconds. {scope}"
                 f"{network} No local project files. "
                 "Use print() or a final expression to return text."
             ),
@@ -167,7 +169,7 @@ class PythonTool(SandboxTool):
             raise ValueError("Provide non-empty Python code.")
         sandbox: Sandbox
         with self.session.acquire() as sandbox:
-            execution: Execution = sandbox.run_code(code, timeout=20)
+            execution: Execution = self._run(sandbox, code)
 
         parts: list[str] = ["".join(execution.logs.stdout).rstrip()]
         if execution.logs.stderr:
@@ -180,6 +182,9 @@ class PythonTool(SandboxTool):
             parts.append(f"{execution.error.name}: {execution.error.value}")
         output: str = "\n".join(filter(None, parts))
         return _bounded(output or "No text output.")
+
+    def _run(self, sandbox: Sandbox, code: str) -> Execution:
+        return sandbox.run_code(code, timeout=self.timeout_seconds)
 
 
 def _bounded(output: str) -> str:

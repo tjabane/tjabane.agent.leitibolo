@@ -1,6 +1,6 @@
 // @ts-check
 /* All untrusted trace and source content is rendered with textContent. */
-/** @typedef {{message: Record<string, any>, timestamp?: string, event_id?: string}} TraceEvent */
+/** @typedef {{message: Record<string, any>, timestamp?: string, event_id?: string, parent_call_id?: string|null}} TraceEvent */
 /** @typedef {{task_id: string, context_run_id?: string|null, events: TraceEvent[]|null}} Trace */
 /** @typedef {{task: Record<string, any>, answer?: string|null, correct?: boolean|null, duration_seconds?: number, error?: string|null, grading_error?: string|null, metrics?: any[], tool_redundancy?: {total:number, redundant:number, flags:{tool:string,event:number,repeats:number}[]}|null}} Result */
 /** @typedef {{report: {run_id: string, created_at?: string, tool_redundancy?: {total:number, redundant:number}, metadata: Record<string, any>, results: Result[]}, traces: {traces: Trace[]}}} Data */
@@ -90,7 +90,7 @@ function eventCard(event, result, start) {
   /** @type {boolean} */ const shell = tool && message.name === 'run_shell' && typeof message.arguments?.command === 'string';
   card.open = Boolean(python || shell || failed || message.type === 'model_message');
   /** @type {HTMLElement} */ const summary = node('summary');
-  /** @type {string} */ const title = tool ? message.name : ({user_message:'Question', model_message:'Model response', tool_result:'Unpaired tool result'})[message.type] || message.type;
+  /** @type {string} */ const title = tool ? (event.parent_call_id ? '↳ ' : '') + message.name : ({user_message:'Question', model_message:'Model response', tool_result:'Unpaired tool result'})[message.type] || message.type;
   /** @type {string} */ const preview = tool ? pretty(message.arguments?.code ?? message.arguments?.command ?? message.arguments?.query ?? message.arguments?.url ?? message.arguments?.expression ?? message.arguments) : pretty(message.content ?? outcome);
   summary.append(node('span', elapsed(event, start), 'stamp'), node('span', title, 'event-title'), node('span', preview.replace(/\s+/g, ' '), 'event-preview'));
   if (tool) {

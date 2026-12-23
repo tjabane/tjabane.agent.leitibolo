@@ -11,7 +11,7 @@ from unittest.mock import AsyncMock, patch
 
 from evals.__main__ import main
 from evals.gaia import GaiaTask
-from evals.prompts import B04_PREFIX, GAIA_PROMPT
+from evals.prompts import B04_PREFIX, B09_PREFIX, GAIA_PROMPT
 
 from agent_harness.agent.messages import ModelMessage
 from agent_harness.library.result import Err, Ok
@@ -19,12 +19,12 @@ from agent_harness.llm import ModelRequest, ModelResponse, StopReason
 
 
 class EvalsCliTests(unittest.TestCase):
-    def test_b04_only_prepends_guidance_to_b03(self) -> None:
+    def test_sandbox_experiment_prompts_and_tools(self) -> None:
         task: GaiaTask = GaiaTask("id", "Add two and two.", 1, "4", "", "", None)
         prompts: dict[str, str] = {}
         flag: str
         directory: str
-        for flag in ("--b03", "--b04"):
+        for flag in ("--b03", "--b04", "--b09"):
             client: AsyncMock = AsyncMock()
             client.__aenter__.return_value = client
             client.generate.return_value = Ok(
@@ -49,7 +49,8 @@ class EvalsCliTests(unittest.TestCase):
                 prompts[flag] = request.instructions
                 self.assertEqual(request.messages[0].content, task.question)
                 self.assertEqual(
-                    [t.name for t in request.tools], ["web_search", "run_python"]
+                    [t.name for t in request.tools],
+                    ["run_python"] if flag == "--b09" else ["web_search", "run_python"],
                 )
                 report: Path = next(Path(directory).glob("*/results.json"))
                 self.assertEqual(
@@ -60,6 +61,7 @@ class EvalsCliTests(unittest.TestCase):
                 )
         self.assertTrue(prompts["--b03"].startswith(GAIA_PROMPT))
         self.assertEqual(prompts["--b04"], B04_PREFIX + "\n\n" + prompts["--b03"])
+        self.assertEqual(prompts["--b09"], B09_PREFIX + "\n\n" + prompts["--b03"])
 
     def test_non_visual_defaults(self) -> None:
         runner: AsyncMock

@@ -200,3 +200,22 @@ The Who_and_When source appeared in one or both arms on Q39, Q41, Q42,
 Q46, Q47 and Q51. Excluding these six from both arms yields 24/36 for B01
 and 26/36 for B03. This sensitivity check only covers a known source.
 Behaviour and integrity review for B03 remain pending.
+
+### B09 on 23 December 2026
+
+The bridge tests whether keeping web results in Python lets the model
+combine dependent searches and calculations with fewer model calls and
+less input context. Compare with B06 at the same reasoning and turn budget.
+
+The [paired results](RESULTS.md#2026-12-23--b09-host-web-functions-inside-python)
+show no reduction in model-facing tool calls (185 each). Input tokens rose
+8.3% and raw accuracy fell by one question. Q32 passed after 14 Python
+calls, eight searches and one browse. Q47 also improved but both arms saw
+Who_and_When material there. B09 lost Q1, Q8 and Q51. Accepted scores
+remain pending.
+
+Keep B06 as the stronger raw comparison. The bridge also added a host page
+reader, changed the web instructions and extended the cell timeout from
+20 to 60 seconds. Shared cache state, direct sandbox traffic outside the
+audit and single runs limit attribution. A follow-up could hold the web
+tools and timeout fixed and vary only how the model receives observations.
