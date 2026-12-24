@@ -36,7 +36,11 @@ class SandboxSession:
         if self._sandbox is not None:
             sandbox: Sandbox = self._sandbox
             self._sandbox = None
-            sandbox.kill()
+            try:
+                sandbox.kill()
+            except Exception:
+                # Best-effort teardown; sandboxes auto-expire on E2B if kill times out.
+                pass
 
     @contextmanager
     def acquire(self) -> Iterator[Sandbox]:

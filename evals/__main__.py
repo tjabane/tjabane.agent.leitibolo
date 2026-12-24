@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+import os
 from contextlib import AbstractAsyncContextManager
 from dataclasses import replace
 from pathlib import Path
@@ -18,13 +19,14 @@ from .agent_factory import create_agent
 from .evaluator import EvalResult, evaluate
 from .gaia import (
     GaiaTask,
+    load_image_tasks,
     load_non_visual_tasks,
     load_spreadsheet_tasks,
     load_tasks,
     load_web_visual_tasks,
 )
 from .observations import CACHE_DAYS, Audit
-from .prompts import B04_PREFIX, B09_PREFIX, GAIA_PROMPT
+from .prompts import B04_PREFIX, B09_PREFIX, GAIA_PROMPT, TODO_PREFIX
 from .report import save_results, summarize_results
 
 
@@ -39,6 +41,12 @@ async def run(args: argparse.Namespace) -> int:
     b03: bool = getattr(args, "b03", False)
     b04: bool = getattr(args, "b04", False)
     b09: bool = getattr(args, "b09", False)
+    vision_model: str | None = getattr(args, "vision_model", None)
+    vision_provider: str | None = getattr(args, "vision_provider", None)
+    with_vision: bool = getattr(args, "with_vision", False) or bool(vision_model)
+    with_todo: bool = getattr(args, "with_todo", False) or "todo" in (
+        args.tools or []
+    )
     use_sandbox: bool = b03 or b04 or b09
     instructions: str = f"{B04_PREFIX}\n\n{GAIA_PROMPT}" if b04 else GAIA_PROMPT
     if b09:
@@ -46,14 +54,39 @@ async def run(args: argparse.Namespace) -> int:
         args.tools = ["run_python"]
     elif use_sandbox:
         args.tools = ["web_search", "run_python"]
+        if with_vision:
+            args.tools.append("media_reader")
+        if with_todo:
+            args.tools.append("todo")
+    else:
+        if with_vision and "media_reader" not in args.tools:
+            args.tools = [*args.tools, "media_reader"]
+        if with_todo and "todo" not in args.tools:
+            args.tools = [*args.tools, "todo"]
+    if with_todo:
+        instructions = f"{TODO_PREFIX}\n\n{instructions}"
     settings: ModelSettings = ModelSettings.from_env(
         default_model=args.model or "google/gemma-4-31B-it",
         reasoning_effort=getattr(args, "reasoning_effort", None),
     )
     model: str = args.model or settings.model
+    vision_settings: ModelSettings | None = None
+    if vision_model:
+        resolved_vision_provider: str = vision_provider or "openai"
+        vision_settings = ModelSettings(
+            model=vision_model,
+            provider=resolved_vision_provider,
+            token=os.environ.get(
+                "OPENAI_API_KEY"
+                if resolved_vision_provider == "openai"
+                else "HF_TOKEN"
+            )
+            or None,
+        )
     non_visual: bool = getattr(args, "non_visual", False)
     spreadsheets: bool = getattr(args, "spreadsheets", False)
     web_visual: bool = getattr(args, "web_visual", False)
+    images: bool = getattr(args, "images", False)
     tasks: list[GaiaTask]
     if spreadsheets:
         print(
@@ -67,6 +100,12 @@ async def run(args: argparse.Namespace) -> int:
             flush=True,
         )
         tasks = load_web_visual_tasks(args.top_n)
+    elif images:
+        print(
+            "Loading Level 1 static image validation tasks (Q17, Q22)...",
+            flush=True,
+        )
+        tasks = load_image_tasks(args.top_n)
     elif non_visual:
         print("Loading non-visual GAIA Level 1 validation tasks...", flush=True)
         tasks = load_non_visual_tasks(args.top_n)
@@ -104,6 +143,11 @@ async def run(args: argparse.Namespace) -> int:
         "non_visual": non_visual,
         "spreadsheets": spreadsheets,
         "web_visual": web_visual,
+        "images": images,
+        "with_vision": with_vision,
+        "with_todo": with_todo,
+        "vision_model": vision_settings.model if vision_settings else None,
+        "vision_provider": vision_settings.provider if vision_settings else None,
         "tools": args.tools,
         "b03": b03,
         "b04": b04,
@@ -137,6 +181,7 @@ async def run(args: argparse.Namespace) -> int:
             max_tokens=args.max_tokens,
             audit=audit,
             usage=usage,
+            vision_settings=vision_settings,
         )
 
     def checkpoint(index: int, result: EvalResult) -> None:
@@ -269,6 +314,11 @@ def main() -> None:
         help="Select the 2 Level 1 web-visual layout tasks (Q14, Q44).",
     )
     selection.add_argument(
+        "--images",
+        action="store_true",
+        help="Select the 2 Level 1 static image tasks (Q17, Q22).",
+    )
+    selection.add_argument(
         "--all-modalities",
         action="store_true",
         help="Include visual and multimedia tasks in the selection.",
@@ -313,6 +363,24 @@ def main() -> None:
         help="DeepEval concurrency with an optional semantic judge (default: 1).",
     )
     parser.add_argument(
+        "--with-vision",
+        action="store_true",
+        help="Enable the host media_reader tool alongside the selected preset/tools.",
+    )
+    parser.add_argument(
+        "--vision-model",
+        help="Override model used by media_reader (implies --with-vision).",
+    )
+    parser.add_argument(
+        "--vision-provider",
+        help="Provider for --vision-model (default: openai).",
+    )
+    parser.add_argument(
+        "--with-todo",
+        action="store_true",
+        help="Enable the todo checklist tool and enforce task breakdown in the prompt.",
+    )
+    parser.add_argument(
         "--tools",
         nargs="*",
         choices=(
@@ -323,21 +391,30 @@ def main() -> None:
             "exa_search",
             "web_browse",
             "file_reader",
+            "media_reader",
+            "todo",
         ),
         default=None,
     )
     args: argparse.Namespace = parser.parse_args()
     if (args.b03 or args.b04 or args.b09) and args.tools is not None:
         parser.error("The selected experiment already defines its tools.")
+    if args.b09 and (args.with_vision or args.vision_model or args.with_todo):
+        parser.error(
+            "--b09 exposes only run_python and cannot combine extra host tools."
+        )
     if args.non_visual and args.level != 1:
         parser.error("--non-visual requires --level 1")
     if args.spreadsheets and args.level != 1:
         parser.error("--spreadsheets requires --level 1")
     if args.web_visual and args.level != 1:
         parser.error("--web-visual requires --level 1")
+    if args.images and args.level != 1:
+        parser.error("--images requires --level 1")
     args.non_visual = (
         not args.spreadsheets
         and not args.web_visual
+        and not args.images
         and args.level == 1
         and not args.all_modalities
         and not args.exclude_attachments
@@ -347,12 +424,15 @@ def main() -> None:
         and not args.non_visual
         and not args.spreadsheets
         and not args.web_visual
+        and not args.images
     ):
         args.top_n = 5
     if args.tools is None:
         args.tools = ["math", "web_search"]
-        if args.non_visual or args.spreadsheets or args.web_visual:
+        if args.non_visual or args.spreadsheets or args.web_visual or args.images:
             args.tools.extend(["web_browse", "file_reader"])
+        if args.images:
+            args.tools.append("media_reader")
     try:
         code = asyncio.run(run(args))
     except (OSError, ValueError) as error:

@@ -88,7 +88,10 @@ class OpenAIModelClientTests(unittest.IsolatedAsyncioTestCase):
                     {"type": "text", "text": "Describe the chart."},
                     {
                         "type": "image_url",
-                        "image_url": {"url": "data:image/jpeg;base64,aW1hZ2UgYnl0ZXM="},
+                        "image_url": {
+                            "url": "data:image/jpeg;base64,aW1hZ2UgYnl0ZXM=",
+                            "detail": "high",
+                        },
                     },
                 ],
             },

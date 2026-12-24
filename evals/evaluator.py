@@ -18,7 +18,7 @@ from deepeval.test_case import ToolCall as EvalToolCall
 from agent_harness.agent.agent import Agent, AgentResult
 from agent_harness.agent.messages import ToolCall, ToolResult
 from agent_harness.library.result import Err, Ok
-from agent_harness.tools import PythonTool
+from agent_harness.tools import PythonTool, TodoTool
 
 from .gaia import GaiaTask
 from .metrics import AnswerMatchMetric, semantic_correctness
@@ -119,6 +119,10 @@ async def _run_tasks(
 
 async def _run_task(task: GaiaTask, agent: Agent) -> EvalResult:
     """Send the question and local attachment path; keep references for scoring."""
+    tool: object
+    for tool in agent.tools:
+        if isinstance(tool, TodoTool):
+            tool.reset()
     python: PythonTool | None = next(
         (
             tool

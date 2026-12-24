@@ -11,7 +11,7 @@ from unittest.mock import AsyncMock, patch
 
 from evals.__main__ import main
 from evals.gaia import GaiaTask
-from evals.prompts import B04_PREFIX, B09_PREFIX, GAIA_PROMPT
+from evals.prompts import B04_PREFIX, B09_PREFIX, GAIA_PROMPT, TODO_PREFIX
 
 from agent_harness.agent.messages import ModelMessage
 from agent_harness.library.result import Err, Ok
@@ -318,3 +318,166 @@ class EvalsCliTests(unittest.TestCase):
         ):
             main()
         self.assertEqual(raised.exception.code, 2)
+
+    def test_images_and_with_vision_cli_wiring(self) -> None:
+        """Select Q17/Q22 with --images and attach media_reader via --with-vision."""
+        task: GaiaTask = GaiaTask(
+            "cca530fc-4052-43b2-b130-b30968d8aa44",
+            "Review the chess position.",
+            1,
+            "Rd5",
+            "",
+            "",
+            None,
+        )
+        client: AsyncMock = AsyncMock()
+        client.__aenter__.return_value = client
+        client.generate.return_value = Ok(
+            ModelResponse(StopReason.COMPLETED, [ModelMessage("FINAL ANSWER: Rd5")])
+        )
+        directory: str
+        with (
+            TemporaryDirectory() as directory,
+            patch.dict(
+                os.environ, {"MODEL_PROVIDER": "auto", "TAVILY_API_KEY": "test"}
+            ),
+            patch(
+                "sys.argv",
+                [
+                    "evals",
+                    "--images",
+                    "--b04",
+                    "--with-vision",
+                    "--output-dir",
+                    directory,
+                ],
+            ),
+            patch("evals.__main__.load_image_tasks", return_value=[task]) as loader,
+            patch("evals.agent_factory.HuggingFaceModelClient", return_value=client),
+            redirect_stdout(io.StringIO()),
+        ):
+            with self.assertRaises(SystemExit) as exit_result:
+                main()
+            self.assertEqual(exit_result.exception.code, 0)
+            loader.assert_called_once_with(None)
+            request: ModelRequest = client.generate.await_args.args[0]
+            self.assertEqual(
+                [t.name for t in request.tools],
+                ["web_search", "run_python", "media_reader"],
+            )
+            report_path: Path = next(Path(directory).glob("*/results.json"))
+            report: dict[str, object] = json.loads(
+                report_path.read_text(encoding="utf-8")
+            )
+            metadata: dict[str, object] = report["metadata"]  # type: ignore[assignment]
+            self.assertTrue(metadata["images"])
+            self.assertTrue(metadata["with_vision"])
+            self.assertFalse(metadata["non_visual"])
+
+        with (
+            patch("sys.argv", ["evals", "--b09", "--with-vision"]),
+            redirect_stderr(io.StringIO()),
+            self.assertRaises(SystemExit) as raised,
+        ):
+            main()
+        self.assertEqual(raised.exception.code, 2)
+
+    def test_vision_model_uses_separate_openai_client(self) -> None:
+        """Pass --vision-model to a dedicated OpenAI client for media_reader."""
+        task: GaiaTask = GaiaTask(
+            "cca530fc-4052-43b2-b130-b30968d8aa44",
+            "Review the chess position.",
+            1,
+            "Rd5",
+            "",
+            "",
+            None,
+        )
+        main_client: AsyncMock = AsyncMock()
+        main_client.__aenter__.return_value = main_client
+        main_client.generate.return_value = Ok(
+            ModelResponse(StopReason.COMPLETED, [ModelMessage("FINAL ANSWER: Rd5")])
+        )
+        vision_client: AsyncMock = AsyncMock()
+        vision_client.__aenter__.return_value = vision_client
+        directory: str
+        with (
+            TemporaryDirectory() as directory,
+            patch.dict(
+                os.environ,
+                {
+                    "MODEL_PROVIDER": "auto",
+                    "TAVILY_API_KEY": "test",
+                    "OPENAI_API_KEY": "sk-test",
+                },
+            ),
+            patch(
+                "sys.argv",
+                [
+                    "evals",
+                    "--images",
+                    "--b04",
+                    "--vision-model",
+                    "gpt-5",
+                    "--output-dir",
+                    directory,
+                ],
+            ),
+            patch("evals.__main__.load_image_tasks", return_value=[task]),
+            patch(
+                "evals.agent_factory.HuggingFaceModelClient", return_value=main_client
+            ),
+            patch(
+                "evals.agent_factory.OpenAIModelClient", return_value=vision_client
+            ) as openai_cls,
+            redirect_stdout(io.StringIO()),
+        ):
+            with self.assertRaises(SystemExit) as exit_result:
+                main()
+            self.assertEqual(exit_result.exception.code, 0)
+            openai_cls.assert_called_once()
+            self.assertEqual(openai_cls.call_args.kwargs["model"], "gpt-5")
+            vision_client.__aexit__.assert_awaited_once()
+            report_path: Path = next(Path(directory).glob("*/results.json"))
+            metadata: dict[str, object] = json.loads(
+                report_path.read_text(encoding="utf-8")
+            )["metadata"]
+            self.assertEqual(metadata["vision_model"], "gpt-5")
+            self.assertEqual(metadata["vision_provider"], "openai")
+
+    def test_with_todo_enables_tool_and_prepends_prompt(self) -> None:
+        """Attach todo tool and prepend TODO_PREFIX when --with-todo is passed."""
+        task: GaiaTask = GaiaTask("id", "Add two and two.", 1, "4", "", "", None)
+        client: AsyncMock = AsyncMock()
+        client.__aenter__.return_value = client
+        client.generate.return_value = Ok(
+            ModelResponse(StopReason.COMPLETED, [ModelMessage("FINAL ANSWER: 4")])
+        )
+        directory: str
+        with (
+            TemporaryDirectory() as directory,
+            patch.dict(
+                os.environ, {"MODEL_PROVIDER": "auto", "TAVILY_API_KEY": "test"}
+            ),
+            patch(
+                "sys.argv",
+                ["evals", "--b04", "--with-todo", "--output-dir", directory],
+            ),
+            patch("evals.__main__.load_non_visual_tasks", return_value=[task]),
+            patch("evals.agent_factory.HuggingFaceModelClient", return_value=client),
+            redirect_stdout(io.StringIO()),
+        ):
+            with self.assertRaises(SystemExit) as exit_result:
+                main()
+            self.assertEqual(exit_result.exception.code, 0)
+            request: ModelRequest = client.generate.await_args.args[0]
+            self.assertEqual(
+                [t.name for t in request.tools],
+                ["web_search", "run_python", "todo"],
+            )
+            self.assertTrue(request.instructions.startswith(TODO_PREFIX))
+            report_path: Path = next(Path(directory).glob("*/results.json"))
+            metadata: dict[str, object] = json.loads(
+                report_path.read_text(encoding="utf-8")
+            )["metadata"]
+            self.assertTrue(metadata["with_todo"])

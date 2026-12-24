@@ -166,7 +166,10 @@ class OpenAIModelClient(ModelClient):
                                 {"type": "text", "text": request.prompt},
                                 {
                                     "type": "image_url",
-                                    "image_url": {"url": request.data_url},
+                                    "image_url": {
+                                        "url": request.data_url,
+                                        "detail": "high",
+                                    },
                                 },
                             ],
                         }

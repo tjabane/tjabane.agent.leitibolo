@@ -6,6 +6,7 @@ from unittest.mock import patch
 from evals.behaviour import BASE, read_csv
 from evals.gaia import (
     GaiaTask,
+    load_image_tasks,
     load_non_visual_tasks,
     load_spreadsheet_tasks,
     load_tasks,
@@ -109,3 +110,38 @@ class GaiaLoaderTests(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "top_n"):
             load_web_visual_tasks(-1)
+
+    def test_image_cohort_selects_q17_and_q22(self) -> None:
+        """Select only Q17 and Q22 from Level 1 tags and resolve cached paths."""
+        tags: dict[str, dict[str, str]] = read_csv(BASE / "level_1.csv")
+        rows: list[dict[str, str]] = [
+            {
+                "task_id": key,
+                "Question": "Q",
+                "Level": "1",
+                "file_path": f"2023/validation/{key}.png",
+            }
+            for key in tags
+        ]
+        with (
+            patch("evals.gaia.load_dataset", return_value=rows),
+            patch(
+                "evals.gaia.try_to_load_from_cache",
+                side_effect=lambda _repo, path, repo_type="dataset": f"cached/{path}",
+            ),
+        ):
+            tasks: list[GaiaTask] = load_image_tasks()
+            self.assertEqual(len(tasks), 2)
+            self.assertEqual([int(tags[t.task_id]["number"]) for t in tasks], [17, 22])
+            self.assertEqual(
+                tasks[0].file_path,
+                f"cached/2023/validation/{tasks[0].task_id}.png",
+            )
+            self.assertEqual(load_image_tasks(1), tasks[:1])
+            self.assertEqual(load_image_tasks(0), [])
+            rows.pop()
+            with self.assertRaisesRegex(ValueError, "IDs"):
+                load_image_tasks()
+
+        with self.assertRaisesRegex(ValueError, "top_n"):
+            load_image_tasks(-1)

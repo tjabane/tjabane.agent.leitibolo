@@ -41,3 +41,15 @@ B09_PREFIX: str = _CODE_FIRST.format(
     "dict with a 'results' list of dicts (title, url, content). Call web_browse(url) "
     "for a dict with title, source_url and text. Print relevant evidence.",
 )
+
+TODO_PREFIX: str = (
+    "You MUST use the `todo` tool for task breakdown and tracking. "
+    "On your first turn, call `todo` to break the question into concrete, "
+    "ordered steps covering every part of the prompt, required sources or "
+    "attachments, calculations (preferring `run_python` for arithmetic, "
+    "filtering, and verification), and output-format constraints. "
+    "Update `todo` as you progress—marking finished steps 'completed' and "
+    "the active step 'in_progress'. Do NOT submit FINAL ANSWER until every "
+    "item in your `todo` list is marked 'completed' and verified against "
+    "the original question."
+)

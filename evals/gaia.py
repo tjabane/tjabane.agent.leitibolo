@@ -203,3 +203,37 @@ def load_web_visual_tasks(top_n: int | None = None) -> list[GaiaTask]:
             continue
         selected.append(_resolve_attachment_path(task))
     return selected
+
+
+def load_image_tasks(top_n: int | None = None) -> list[GaiaTask]:
+    """Select the tagged Level 1 static image tasks (Q17 and Q22).
+
+    Args:
+        top_n: Maximum number of eligible tasks, or None for all matching tasks.
+
+    Returns:
+        Image attachment tasks in dataset order with local paths resolved when
+        available.
+
+    Raises:
+        ValueError: The limit is invalid or the dataset and tags disagree.
+    """
+    if top_n is not None and (type(top_n) is not int or top_n < 0):
+        raise ValueError("top_n must be a nonnegative integer or None.")
+    tags: dict[str, dict[str, str]] = read_csv(BASE / "level_1.csv")
+    tasks: list[GaiaTask] = load_tasks()
+    if len(tasks) != len(tags) or {t.task_id for t in tasks} != tags.keys():
+        raise ValueError(
+            "GAIA Level 1 validation IDs do not match the capability tags."
+        )
+    selected: list[GaiaTask] = []
+    task: GaiaTask
+    tag: dict[str, str]
+    for task in tasks:
+        if len(selected) == top_n:
+            break
+        tag = tags[task.task_id]
+        if "image" not in tag["inputs"].split():
+            continue
+        selected.append(_resolve_attachment_path(task))
+    return selected

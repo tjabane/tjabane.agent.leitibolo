@@ -13,10 +13,12 @@ from agent_harness.llm.usage import TokenUsage
 from agent_harness.tools import (
     ExaSearchTool,
     FileReaderTool,
+    ImageReaderTool,
     MathTool,
     PythonTool,
     SandboxSession,
     ShellTool,
+    TodoTool,
     WebBrowseTool,
     WebSearchTool,
 )
@@ -61,6 +63,34 @@ def _create_model_client(
 
 
 @asynccontextmanager
+async def _vision_client_context(
+    default_client: HuggingFaceModelClient | OpenAIModelClient,
+    vision_settings: ModelSettings | None,
+    max_tokens: int,
+    usage: TokenUsage | None,
+) -> AsyncGenerator[HuggingFaceModelClient | OpenAIModelClient, None]:
+    """Yield a dedicated vision client when configured, or reuse the main client.
+
+    Args:
+        default_client: Main agent model client.
+        vision_settings: Optional separate model settings for ``media_reader``.
+        max_tokens: Completion token limit.
+        usage: Optional run-wide completion counters.
+
+    Yields:
+        Managed model client for image inspection.
+    """
+    if vision_settings is None:
+        yield default_client
+        return
+    vision_client: HuggingFaceModelClient | OpenAIModelClient
+    async with _create_model_client(
+        vision_settings, max_tokens, usage
+    ) as vision_client:
+        yield vision_client
+
+
+@asynccontextmanager
 async def create_agent(
     settings: ModelSettings,
     *,
@@ -74,6 +104,7 @@ async def create_agent(
     web_search_cache_path: str | Path | None = ".runs/cache/web_search.sqlite3",
     audit: Audit | None = None,
     usage: TokenUsage | None = None,
+    vision_settings: ModelSettings | None = None,
 ) -> AsyncGenerator[Agent, None]:
     """Yield a configured agent and close its client when the caller exits.
 
@@ -89,6 +120,7 @@ async def create_agent(
         web_search_cache_path: Persistent cache location, or None to disable it.
         audit: Optional run-wide observation policy and counters.
         usage: Optional run-wide completion counters.
+        vision_settings: Optional separate model settings for ``media_reader``.
 
     Yields:
         An agent with the selected tools and model client.
@@ -109,6 +141,8 @@ async def create_agent(
         "exa_search": ExaSearchTool,
         "web_browse": WebBrowseTool,
         "file_reader": FileReaderTool,
+        "media_reader": ImageReaderTool,
+        "todo": TodoTool,
     }
     names: list[str] = list(dict.fromkeys(tool_names))
     name: str
@@ -122,11 +156,14 @@ async def create_agent(
     if bridge and (names != ["run_python"] or not stateful_python):
         raise ValueError("The bridge requires persistent run_python alone.")
     nested: dict[str, Tool] = {}
+    needs_media_reader: bool = False
     for name in (["web_search", "web_browse"] if bridge else names):
         if name == "run_python":
             tools.append(PythonTool(session=session))
         elif name == "run_shell":
             tools.append(ShellTool(session=session))
+        elif name == "media_reader":
+            needs_media_reader = True
         elif name in WEB_TOOLS:
             cache: EvaluationCache | None = (
                 EvaluationCache(web_search_cache_path, name, audit)
@@ -147,16 +184,30 @@ async def create_agent(
         tools.append(BridgePythonTool(session, nested))
 
     client: HuggingFaceModelClient | OpenAIModelClient
+    vision_client: HuggingFaceModelClient | OpenAIModelClient
     async with _create_model_client(settings, max_tokens, usage) as client:
-        policy: AgentPolicy = AgentPolicy()
-        try:
-            yield Agent(
-                instructions=instructions,
-                model_client=client,
-                tools=tools,
-                max_iterations=max_iterations,
-                policy=policy,
-            )
-        finally:
-            if session.stateful:
-                await asyncio.to_thread(session.close)
+        async with _vision_client_context(
+            client,
+            vision_settings if needs_media_reader else None,
+            max_tokens,
+            usage,
+        ) as vision_client:
+            if needs_media_reader:
+                tools.append(
+                    ImageReaderTool(
+                        vision_client,
+                        session=session if stateful_python else None,
+                    )
+                )
+            policy: AgentPolicy = AgentPolicy()
+            try:
+                yield Agent(
+                    instructions=instructions,
+                    model_client=client,
+                    tools=tools,
+                    max_iterations=max_iterations,
+                    policy=policy,
+                )
+            finally:
+                if session.stateful:
+                    await asyncio.to_thread(session.close)

@@ -118,3 +118,54 @@ class ImageReaderToolTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual(outcomes[0].outcome, Ok("A red image."))
             self.assertIs(vision.loop, asyncio.get_running_loop())
+
+    async def test_custom_prompt_overrides_default_and_rejects_blank(self) -> None:
+        """Forward a caller-supplied prompt and reject blank prompt strings."""
+        directory: str
+        with TemporaryDirectory() as directory:
+            path: Path = Path(directory) / "board.png"
+            image: Image.Image
+            with Image.new("RGB", (4, 4), "blue") as image:
+                image.save(path)
+            client: FakeModelClient = FakeModelClient()
+            tool: ImageReaderTool = ImageReaderTool(client)
+            await tool.execute(file_path=str(path), prompt="List chess pieces.")
+            self.assertEqual(client.requests[0].prompt, "List chess pieces.")
+            with self.assertRaises(ValueError):
+                await tool.execute(file_path=str(path), prompt="   ")
+
+    async def test_reads_image_from_stateful_sandbox_session(self) -> None:
+        """Fall back to the stateful E2B sandbox when the path is not local."""
+        from collections.abc import Iterator
+        from contextlib import contextmanager
+        from unittest.mock import MagicMock
+
+        buffer: BytesIO = BytesIO()
+        image: Image.Image
+        with Image.new("RGB", (6, 4), "green") as image:
+            image.save(buffer, format="PNG")
+        png_bytes: bytes = buffer.getvalue()
+
+        fake_sandbox: MagicMock = MagicMock()
+        fake_sandbox.files.read.return_value = png_bytes
+
+        class FakeSession:
+            stateful: bool = True
+
+            @contextmanager
+            def acquire(self) -> Iterator[MagicMock]:
+                yield fake_sandbox
+
+        client: FakeModelClient = FakeModelClient()
+        tool: ImageReaderTool = ImageReaderTool(
+            client, session=FakeSession()  # type: ignore[arg-type]
+        )
+        result: str = await tool.execute(
+            file_path="/home/user/crop.png", prompt="Read cropped fraction."
+        )
+        self.assertEqual(result, "A red image.")
+        fake_sandbox.files.read.assert_called_once_with(
+            "/home/user/crop.png", format="bytes"
+        )
+        self.assertEqual(client.requests[0].prompt, "Read cropped fraction.")
+        self.assertIn("sandbox", tool.definition.description)
