@@ -4,7 +4,13 @@ import unittest
 from unittest.mock import patch
 
 from evals.behaviour import BASE, read_csv
-from evals.gaia import GaiaTask, load_non_visual_tasks, load_tasks
+from evals.gaia import (
+    GaiaTask,
+    load_non_visual_tasks,
+    load_spreadsheet_tasks,
+    load_tasks,
+    load_web_visual_tasks,
+)
 
 
 class GaiaLoaderTests(unittest.TestCase):
@@ -14,13 +20,13 @@ class GaiaLoaderTests(unittest.TestCase):
             {"task_id": key, "Question": "Q", "Level": "1"} for key in tags
         ]
         rows[7]["file_path"] = "2023/validation/example.docx"
-        excluded: set[int] = {5, 10, 14, 17, 22, 27, 28, 31, 34, 44, 45}
+        excluded: set[int] = {5, 14, 17, 22, 27, 31, 34, 44, 45}
         with (
             patch("evals.gaia.load_dataset", return_value=rows),
             patch("evals.gaia.try_to_load_from_cache", return_value="local.docx"),
         ):
             tasks: list[GaiaTask] = load_non_visual_tasks()
-            self.assertEqual(len(tasks), 42)
+            self.assertEqual(len(tasks), 44)
             self.assertEqual(
                 [int(tags[t.task_id]["number"]) for t in tasks],
                 sorted(set(range(1, 54)) - excluded),
@@ -49,3 +55,57 @@ class GaiaLoaderTests(unittest.TestCase):
     def test_all_attachment_rows_produce_empty_selection(self):
         with patch("evals.gaia.load_dataset", return_value=[{"file_name": "file.pdf"}]):
             self.assertEqual(load_tasks(top_n=10, include_attachments=False), [])
+
+    def test_spreadsheet_cohort_selects_visual_level_1_xlsx_tasks(self) -> None:
+        """Select only Q10 and Q28 from Level 1 tags and resolve cached paths."""
+        tags: dict[str, dict[str, str]] = read_csv(BASE / "level_1.csv")
+        rows: list[dict[str, str]] = [
+            {
+                "task_id": key,
+                "Question": "Q",
+                "Level": "1",
+                "file_path": f"2023/validation/{key}.xlsx",
+            }
+            for key in tags
+        ]
+        with (
+            patch("evals.gaia.load_dataset", return_value=rows),
+            patch(
+                "evals.gaia.try_to_load_from_cache",
+                side_effect=lambda _repo, path, repo_type="dataset": f"cached/{path}",
+            ),
+        ):
+            tasks: list[GaiaTask] = load_spreadsheet_tasks()
+            self.assertEqual(len(tasks), 2)
+            self.assertEqual([int(tags[t.task_id]["number"]) for t in tasks], [10, 28])
+            self.assertEqual(
+                tasks[0].file_path,
+                f"cached/2023/validation/{tasks[0].task_id}.xlsx",
+            )
+            self.assertEqual(load_spreadsheet_tasks(1), tasks[:1])
+            self.assertEqual(load_spreadsheet_tasks(0), [])
+            rows.pop()
+            with self.assertRaisesRegex(ValueError, "IDs"):
+                load_spreadsheet_tasks()
+
+        with self.assertRaisesRegex(ValueError, "top_n"):
+            load_spreadsheet_tasks(-1)
+
+    def test_web_visual_cohort_selects_q14_and_q44(self) -> None:
+        """Select only Q14 and Q44 from Level 1 capability tags."""
+        tags: dict[str, dict[str, str]] = read_csv(BASE / "level_1.csv")
+        rows: list[dict[str, str]] = [
+            {"task_id": key, "Question": "Q", "Level": "1"} for key in tags
+        ]
+        with patch("evals.gaia.load_dataset", return_value=rows):
+            tasks: list[GaiaTask] = load_web_visual_tasks()
+            self.assertEqual(len(tasks), 2)
+            self.assertEqual([int(tags[t.task_id]["number"]) for t in tasks], [14, 44])
+            self.assertEqual(load_web_visual_tasks(1), tasks[:1])
+            self.assertEqual(load_web_visual_tasks(0), [])
+            rows.pop()
+            with self.assertRaisesRegex(ValueError, "IDs"):
+                load_web_visual_tasks()
+
+        with self.assertRaisesRegex(ValueError, "top_n"):
+            load_web_visual_tasks(-1)

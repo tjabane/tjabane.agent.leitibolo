@@ -216,3 +216,105 @@ class EvalsCliTests(unittest.TestCase):
                 main()
             self.assertEqual(exit_result.exception.code, 2)
             load.assert_not_called()
+
+    def test_spreadsheets_cli_defaults_and_level_validation(self) -> None:
+        """Select Level 1 visual spreadsheet tasks and reject non-Level-1 flags."""
+        runner: AsyncMock
+        with (
+            patch("sys.argv", ["evals", "--spreadsheets"]),
+            patch(
+                "evals.__main__.run", new_callable=AsyncMock, return_value=0
+            ) as runner,
+            self.assertRaises(SystemExit) as raised,
+        ):
+            main()
+        self.assertEqual(raised.exception.code, 0)
+        parsed = runner.await_args.args[0]
+        self.assertTrue(parsed.spreadsheets)
+        self.assertFalse(parsed.non_visual)
+        self.assertEqual(parsed.level, 1)
+        self.assertIsNone(parsed.top_n)
+        self.assertEqual(
+            parsed.tools,
+            ["math", "web_search", "web_browse", "file_reader"],
+        )
+
+        with (
+            patch("sys.argv", ["evals", "--spreadsheets", "--level", "2"]),
+            redirect_stderr(io.StringIO()),
+            self.assertRaises(SystemExit) as raised,
+        ):
+            main()
+        self.assertEqual(raised.exception.code, 2)
+
+    def test_spreadsheets_runs_loader_and_records_metadata(self) -> None:
+        """Run --spreadsheets end-to-end against mocked model and loader."""
+        task: GaiaTask = GaiaTask(
+            "5cfb274c-0207-4aa7-9575-6ac0bd95d9b2",
+            "Can Earl walk through every green plot without backtracking?",
+            1,
+            "No",
+            "",
+            "",
+            None,
+        )
+        client: AsyncMock = AsyncMock()
+        client.__aenter__.return_value = client
+        client.generate.return_value = Ok(
+            ModelResponse(StopReason.COMPLETED, [ModelMessage("FINAL ANSWER: No")])
+        )
+        directory: str
+        with (
+            TemporaryDirectory() as directory,
+            patch.dict(
+                os.environ, {"MODEL_PROVIDER": "auto", "TAVILY_API_KEY": "test"}
+            ),
+            patch(
+                "sys.argv",
+                ["evals", "--spreadsheets", "--b04", "--output-dir", directory],
+            ),
+            patch(
+                "evals.__main__.load_spreadsheet_tasks", return_value=[task]
+            ) as loader,
+            patch("evals.agent_factory.HuggingFaceModelClient", return_value=client),
+            redirect_stdout(io.StringIO()),
+        ):
+            with self.assertRaises(SystemExit) as exit_result:
+                main()
+            self.assertEqual(exit_result.exception.code, 0)
+            loader.assert_called_once_with(None)
+            report_path: Path = next(Path(directory).glob("*/results.json"))
+            report: dict[str, object] = json.loads(
+                report_path.read_text(encoding="utf-8")
+            )
+            metadata: dict[str, object] = report["metadata"]  # type: ignore[assignment]
+            self.assertTrue(metadata["spreadsheets"])
+            self.assertFalse(metadata["non_visual"])
+            self.assertEqual(metadata["level"], 1)
+
+    def test_web_visual_cli_defaults_and_level_validation(self) -> None:
+        """Select Level 1 web-visual tasks and reject non-Level-1 flags."""
+        runner: AsyncMock
+        with (
+            patch("sys.argv", ["evals", "--web-visual"]),
+            patch(
+                "evals.__main__.run", new_callable=AsyncMock, return_value=0
+            ) as runner,
+            self.assertRaises(SystemExit) as raised,
+        ):
+            main()
+        self.assertEqual(raised.exception.code, 0)
+        parsed = runner.await_args.args[0]
+        self.assertTrue(parsed.web_visual)
+        self.assertFalse(parsed.non_visual)
+        self.assertFalse(parsed.spreadsheets)
+        self.assertEqual(parsed.level, 1)
+        self.assertIsNone(parsed.top_n)
+
+        with (
+            patch("sys.argv", ["evals", "--web-visual", "--level", "2"]),
+            redirect_stderr(io.StringIO()),
+            self.assertRaises(SystemExit) as raised,
+        ):
+            main()
+        self.assertEqual(raised.exception.code, 2)

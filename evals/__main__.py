@@ -16,7 +16,13 @@ from evals.config import ModelSettings
 
 from .agent_factory import create_agent
 from .evaluator import EvalResult, evaluate
-from .gaia import GaiaTask, load_non_visual_tasks, load_tasks
+from .gaia import (
+    GaiaTask,
+    load_non_visual_tasks,
+    load_spreadsheet_tasks,
+    load_tasks,
+    load_web_visual_tasks,
+)
 from .observations import CACHE_DAYS, Audit
 from .prompts import B04_PREFIX, B09_PREFIX, GAIA_PROMPT
 from .report import save_results, summarize_results
@@ -46,8 +52,22 @@ async def run(args: argparse.Namespace) -> int:
     )
     model: str = args.model or settings.model
     non_visual: bool = getattr(args, "non_visual", False)
+    spreadsheets: bool = getattr(args, "spreadsheets", False)
+    web_visual: bool = getattr(args, "web_visual", False)
     tasks: list[GaiaTask]
-    if non_visual:
+    if spreadsheets:
+        print(
+            "Loading Level 1 visual spreadsheet validation tasks (Q10, Q28)...",
+            flush=True,
+        )
+        tasks = load_spreadsheet_tasks(args.top_n)
+    elif web_visual:
+        print(
+            "Loading Level 1 web-visual validation tasks (Q14, Q44)...",
+            flush=True,
+        )
+        tasks = load_web_visual_tasks(args.top_n)
+    elif non_visual:
         print("Loading non-visual GAIA Level 1 validation tasks...", flush=True)
         tasks = load_non_visual_tasks(args.top_n)
     else:
@@ -82,6 +102,8 @@ async def run(args: argparse.Namespace) -> int:
         "top_n": args.top_n,
         "exclude_attachments": args.exclude_attachments,
         "non_visual": non_visual,
+        "spreadsheets": spreadsheets,
+        "web_visual": web_visual,
         "tools": args.tools,
         "b03": b03,
         "b04": b04,
@@ -225,13 +247,26 @@ def main() -> None:
     parser.add_argument(
         "--top-n",
         type=positive_int,
-        help="Limit after filtering (all 42 for B01, otherwise 5).",
+        help=(
+            "Limit after filtering (all matching for --non-visual/--spreadsheets, "
+            "otherwise 5)."
+        ),
     )
     selection: argparse._MutuallyExclusiveGroup = parser.add_mutually_exclusive_group()
     selection.add_argument(
         "--non-visual",
         action="store_true",
-        help="Select the 42 non-visual validation tasks (Level 1 default).",
+        help="Select the 44 Level 1 tasks (non-visual plus Q10/Q28; default).",
+    )
+    selection.add_argument(
+        "--spreadsheets",
+        action="store_true",
+        help="Select the 2 Level 1 visual spreadsheet tasks (Q10, Q28).",
+    )
+    selection.add_argument(
+        "--web-visual",
+        action="store_true",
+        help="Select the 2 Level 1 web-visual layout tasks (Q14, Q44).",
     )
     selection.add_argument(
         "--all-modalities",
@@ -296,14 +331,27 @@ def main() -> None:
         parser.error("The selected experiment already defines its tools.")
     if args.non_visual and args.level != 1:
         parser.error("--non-visual requires --level 1")
+    if args.spreadsheets and args.level != 1:
+        parser.error("--spreadsheets requires --level 1")
+    if args.web_visual and args.level != 1:
+        parser.error("--web-visual requires --level 1")
     args.non_visual = (
-        args.level == 1 and not args.all_modalities and not args.exclude_attachments
+        not args.spreadsheets
+        and not args.web_visual
+        and args.level == 1
+        and not args.all_modalities
+        and not args.exclude_attachments
     )
-    if args.top_n is None and not args.non_visual:
+    if (
+        args.top_n is None
+        and not args.non_visual
+        and not args.spreadsheets
+        and not args.web_visual
+    ):
         args.top_n = 5
     if args.tools is None:
         args.tools = ["math", "web_search"]
-        if args.non_visual:
+        if args.non_visual or args.spreadsheets or args.web_visual:
             args.tools.extend(["web_browse", "file_reader"])
     try:
         code = asyncio.run(run(args))

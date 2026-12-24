@@ -8,6 +8,19 @@ for reviewing both successful and unsuccessful runs.
 Proposed structure: dataset → agent execution → scoring → report.
 The evaluation runner executes our agent, then uses DeepEval to grade its outputs.
 
+## Visual spreadsheet capabilities evaluation (Q10 & Q28)
+
+Run the 2 Level 1 visual spreadsheet tasks (`Q10` and `Q28` — cell fill-color
+grid puzzles excluded from the 42-task non-visual cohort) with `--spreadsheets`:
+
+```powershell
+# Q10 and Q28 using the B06 configuration (run_python + web_search, high reasoning, 15 turns)
+uv run --env-file .env python -X utf8 -m evals --spreadsheets --b04 --model google/gemma-4-31B-it --reasoning-effort high --max-tokens 8192 --max-iterations 15 --concurrency 2 --output-dir .runs/spreadsheets
+```
+
+Local cached `.xlsx` paths are resolved automatically and uploaded to the E2B
+sandbox when using `--b03`, `--b04`, or `--b09`.
+
 ## B09 Python bridge
 
 Run the non-visual Level 1 comparison with B06 from the repository root.
