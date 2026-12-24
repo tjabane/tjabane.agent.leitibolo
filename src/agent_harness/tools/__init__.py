@@ -1,7 +1,7 @@
 """Tool implementations available to agents."""
 
 from .exa_search import ExaSearchTool
-from .files import FileReaderTool, ImageReaderTool
+from .files import AudioTranscriberTool, FileReaderTool, ImageReaderTool
 from .math import MathTool
 from .python_runner import PythonTool, SandboxSession, ShellTool
 from .todo import TodoItem, TodoTool
@@ -10,6 +10,7 @@ from .web_search import WebSearchTool
 from .web_search_cache import WebSearchCache
 
 __all__: list[str] = [
+    "AudioTranscriberTool",
     "ExaSearchTool",
     "FileReaderTool",
     "MathTool",

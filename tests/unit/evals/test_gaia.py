@@ -6,6 +6,7 @@ from unittest.mock import patch
 from evals.behaviour import BASE, read_csv
 from evals.gaia import (
     GaiaTask,
+    load_audio_tasks,
     load_image_tasks,
     load_non_visual_tasks,
     load_spreadsheet_tasks,
@@ -145,3 +146,62 @@ class GaiaLoaderTests(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "top_n"):
             load_image_tasks(-1)
+
+    def test_audio_cohort_selects_level_1_and_level_2_audio_tasks(self) -> None:
+        """Select L1 Q31/Q45 and L2 audio attachments with resolved cache paths."""
+        tags: dict[str, dict[str, str]] = read_csv(BASE / "level_1.csv")
+        l1_rows: list[dict[str, str]] = [
+            {
+                "task_id": key,
+                "Question": "Q",
+                "Level": "1",
+                "file_name": f"{key}.mp3",
+                "file_path": f"2023/validation/{key}.mp3",
+            }
+            for key in tags
+        ]
+        l2_rows: list[dict[str, str]] = [
+            {
+                "task_id": "l2-xlsx",
+                "Question": "Q",
+                "Level": "2",
+                "file_name": "sheet.xlsx",
+                "file_path": "2023/validation/sheet.xlsx",
+            },
+            {
+                "task_id": "l2-audio",
+                "Question": "Q",
+                "Level": "2",
+                "file_name": "l2-audio.mp3",
+                "file_path": "2023/validation/l2-audio.mp3",
+            },
+        ]
+
+        def fake_load_dataset(
+            _repo: str, config: str, split: str
+        ) -> list[dict[str, str]]:
+            if config == "2023_level1":
+                return l1_rows
+            if config == "2023_level2":
+                return l2_rows
+            raise AssertionError(f"Unexpected config: {config}")
+
+        with (
+            patch("evals.gaia.load_dataset", side_effect=fake_load_dataset),
+            patch(
+                "evals.gaia.try_to_load_from_cache",
+                side_effect=lambda _repo, path, repo_type="dataset": f"cached/{path}",
+            ),
+        ):
+            tasks: list[GaiaTask] = load_audio_tasks()
+            self.assertEqual(len(tasks), 3)
+            self.assertEqual(
+                [int(tags[t.task_id]["number"]) for t in tasks[:2]], [31, 45]
+            )
+            self.assertEqual(tasks[2].task_id, "l2-audio")
+            self.assertEqual(tasks[2].file_path, "cached/2023/validation/l2-audio.mp3")
+            self.assertEqual(load_audio_tasks(2), tasks[:2])
+            self.assertEqual(load_audio_tasks(0), [])
+
+        with self.assertRaisesRegex(ValueError, "top_n"):
+            load_audio_tasks(-1)

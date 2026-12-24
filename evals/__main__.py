@@ -19,6 +19,7 @@ from .agent_factory import create_agent
 from .evaluator import EvalResult, evaluate
 from .gaia import (
     GaiaTask,
+    load_audio_tasks,
     load_image_tasks,
     load_non_visual_tasks,
     load_spreadsheet_tasks,
@@ -26,7 +27,13 @@ from .gaia import (
     load_web_visual_tasks,
 )
 from .observations import CACHE_DAYS, Audit
-from .prompts import B04_PREFIX, B09_PREFIX, GAIA_PROMPT, TODO_PREFIX
+from .prompts import (
+    B04_PREFIX,
+    B09_PREFIX,
+    CODE_TODO_PREFIX,
+    GAIA_PROMPT,
+    TODO_PREFIX,
+)
 from .report import save_results, summarize_results
 
 
@@ -41,14 +48,17 @@ async def run(args: argparse.Namespace) -> int:
     b03: bool = getattr(args, "b03", False)
     b04: bool = getattr(args, "b04", False)
     b09: bool = getattr(args, "b09", False)
+    audio: bool = getattr(args, "audio", False)
     vision_model: str | None = getattr(args, "vision_model", None)
     vision_provider: str | None = getattr(args, "vision_provider", None)
     with_vision: bool = getattr(args, "with_vision", False) or bool(vision_model)
-    with_todo: bool = getattr(args, "with_todo", False) or "todo" in (
-        args.tools or []
-    )
+    with_todo: bool = getattr(args, "with_todo", False) or "todo" in (args.tools or [])
     use_sandbox: bool = b03 or b04 or b09
-    instructions: str = f"{B04_PREFIX}\n\n{GAIA_PROMPT}" if b04 else GAIA_PROMPT
+    stateful_python: bool = use_sandbox or (
+        audio and "run_python" in (args.tools or [])
+    )
+    code_first: bool = b04 or audio
+    instructions: str = f"{B04_PREFIX}\n\n{GAIA_PROMPT}" if code_first else GAIA_PROMPT
     if b09:
         instructions = f"{B09_PREFIX}\n\n{GAIA_PROMPT}"
         args.tools = ["run_python"]
@@ -64,11 +74,23 @@ async def run(args: argparse.Namespace) -> int:
         if with_todo and "todo" not in args.tools:
             args.tools = [*args.tools, "todo"]
     if with_todo:
-        instructions = f"{TODO_PREFIX}\n\n{instructions}"
-    settings: ModelSettings = ModelSettings.from_env(
-        default_model=args.model or "google/gemma-4-31B-it",
-        reasoning_effort=getattr(args, "reasoning_effort", None),
-    )
+        if code_first:
+            instructions = f"{CODE_TODO_PREFIX}\n\n{GAIA_PROMPT}"
+        else:
+            instructions = f"{TODO_PREFIX}\n\n{instructions}"
+    settings: ModelSettings
+    if audio:
+        settings = ModelSettings(
+            model=args.model or "gpt-5.4-mini",
+            provider="openai",
+            token=os.environ.get("OPENAI_API_KEY") or None,
+            reasoning_effort=getattr(args, "reasoning_effort", None),
+        )
+    else:
+        settings = ModelSettings.from_env(
+            default_model=args.model or "google/gemma-4-31B-it",
+            reasoning_effort=getattr(args, "reasoning_effort", None),
+        )
     model: str = args.model or settings.model
     vision_settings: ModelSettings | None = None
     if vision_model:
@@ -77,9 +99,7 @@ async def run(args: argparse.Namespace) -> int:
             model=vision_model,
             provider=resolved_vision_provider,
             token=os.environ.get(
-                "OPENAI_API_KEY"
-                if resolved_vision_provider == "openai"
-                else "HF_TOKEN"
+                "OPENAI_API_KEY" if resolved_vision_provider == "openai" else "HF_TOKEN"
             )
             or None,
         )
@@ -106,6 +126,12 @@ async def run(args: argparse.Namespace) -> int:
             flush=True,
         )
         tasks = load_image_tasks(args.top_n)
+    elif audio:
+        print(
+            "Loading GAIA audio validation tasks (L1 Q31, Q45 and L2 Q27)...",
+            flush=True,
+        )
+        tasks = load_audio_tasks(args.top_n)
     elif non_visual:
         print("Loading non-visual GAIA Level 1 validation tasks...", flush=True)
         tasks = load_non_visual_tasks(args.top_n)
@@ -144,6 +170,7 @@ async def run(args: argparse.Namespace) -> int:
         "spreadsheets": spreadsheets,
         "web_visual": web_visual,
         "images": images,
+        "audio": audio,
         "with_vision": with_vision,
         "with_todo": with_todo,
         "vision_model": vision_settings.model if vision_settings else None,
@@ -174,8 +201,8 @@ async def run(args: argparse.Namespace) -> int:
             replace(settings, model=model),
             tool_names=args.tools,
             instructions=instructions,
-            stateful_python=use_sandbox,
-            python_internet=use_sandbox,
+            stateful_python=stateful_python,
+            python_internet=stateful_python,
             bridge=b09,
             max_iterations=args.max_iterations,
             max_tokens=args.max_tokens,
@@ -319,6 +346,14 @@ def main() -> None:
         help="Select the 2 Level 1 static image tasks (Q17, Q22).",
     )
     selection.add_argument(
+        "--audio",
+        action="store_true",
+        help=(
+            "Select the 3 GAIA audio tasks (L1 Q31, Q45 and L2 Q27) with "
+            "run_python, todo, and audio_transcriber on OpenAI gpt-5.4-mini."
+        ),
+    )
+    selection.add_argument(
         "--all-modalities",
         action="store_true",
         help="Include visual and multimedia tasks in the selection.",
@@ -392,6 +427,7 @@ def main() -> None:
             "web_browse",
             "file_reader",
             "media_reader",
+            "audio_transcriber",
             "todo",
         ),
         default=None,
@@ -415,6 +451,7 @@ def main() -> None:
         not args.spreadsheets
         and not args.web_visual
         and not args.images
+        and not args.audio
         and args.level == 1
         and not args.all_modalities
         and not args.exclude_attachments
@@ -425,14 +462,18 @@ def main() -> None:
         and not args.spreadsheets
         and not args.web_visual
         and not args.images
+        and not args.audio
     ):
         args.top_n = 5
     if args.tools is None:
-        args.tools = ["math", "web_search"]
-        if args.non_visual or args.spreadsheets or args.web_visual or args.images:
-            args.tools.extend(["web_browse", "file_reader"])
-        if args.images:
-            args.tools.append("media_reader")
+        if args.audio:
+            args.tools = ["run_python", "todo", "audio_transcriber"]
+        else:
+            args.tools = ["math", "web_search"]
+            if args.non_visual or args.spreadsheets or args.web_visual or args.images:
+                args.tools.extend(["web_browse", "file_reader"])
+            if args.images:
+                args.tools.append("media_reader")
     try:
         code = asyncio.run(run(args))
     except (OSError, ValueError) as error:

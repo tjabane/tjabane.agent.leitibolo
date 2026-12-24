@@ -237,3 +237,55 @@ def load_image_tasks(top_n: int | None = None) -> list[GaiaTask]:
             continue
         selected.append(_resolve_attachment_path(task))
     return selected
+
+
+_AUDIO_EXTENSIONS: frozenset[str] = frozenset(
+    {".mp3", ".wav", ".m4a", ".ogg", ".flac", ".aac", ".wma", ".opus"}
+)
+
+
+def load_audio_tasks(top_n: int | None = None) -> list[GaiaTask]:
+    """Select the GAIA validation audio tasks (Level 1 Q31/Q45 and Level 2 Q27).
+
+    Args:
+        top_n: Maximum number of eligible tasks, or None for all matching tasks.
+
+    Returns:
+        Audio attachment tasks in level and dataset order with local attachment
+        paths resolved when available.
+
+    Raises:
+        ValueError: The limit is invalid or Level 1 dataset and tags disagree.
+    """
+    if top_n is not None and (type(top_n) is not int or top_n < 0):
+        raise ValueError("top_n must be a nonnegative integer or None.")
+    if top_n == 0:
+        return []
+    tags: dict[str, dict[str, str]] = read_csv(BASE / "level_1.csv")
+    level_1_tasks: list[GaiaTask] = load_tasks(level=1)
+    if (
+        len(level_1_tasks) != len(tags)
+        or {t.task_id for t in level_1_tasks} != tags.keys()
+    ):
+        raise ValueError(
+            "GAIA Level 1 validation IDs do not match the capability tags."
+        )
+    selected: list[GaiaTask] = []
+    task: GaiaTask
+    for task in level_1_tasks:
+        if len(selected) == top_n:
+            return selected
+        tag: dict[str, str] = tags[task.task_id]
+        if "audio" not in tag["inputs"].split():
+            continue
+        selected.append(_resolve_attachment_path(task))
+
+    level_2_tasks: list[GaiaTask] = load_tasks(level=2)
+    for task in level_2_tasks:
+        if len(selected) == top_n:
+            return selected
+        suffix: str = Path(task.file_name or task.file_path).suffix.lower()
+        if suffix not in _AUDIO_EXTENSIONS:
+            continue
+        selected.append(_resolve_attachment_path(task))
+    return selected

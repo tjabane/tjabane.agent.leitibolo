@@ -11,6 +11,7 @@ from agent_harness.agent.tool import Tool
 from agent_harness.llm import HuggingFaceModelClient, OpenAIModelClient
 from agent_harness.llm.usage import TokenUsage
 from agent_harness.tools import (
+    AudioTranscriberTool,
     ExaSearchTool,
     FileReaderTool,
     ImageReaderTool,
@@ -142,6 +143,7 @@ async def create_agent(
         "web_browse": WebBrowseTool,
         "file_reader": FileReaderTool,
         "media_reader": ImageReaderTool,
+        "audio_transcriber": AudioTranscriberTool,
         "todo": TodoTool,
     }
     names: list[str] = list(dict.fromkeys(tool_names))
@@ -157,13 +159,19 @@ async def create_agent(
         raise ValueError("The bridge requires persistent run_python alone.")
     nested: dict[str, Tool] = {}
     needs_media_reader: bool = False
-    for name in (["web_search", "web_browse"] if bridge else names):
+    for name in ["web_search", "web_browse"] if bridge else names:
         if name == "run_python":
             tools.append(PythonTool(session=session))
         elif name == "run_shell":
             tools.append(ShellTool(session=session))
         elif name == "media_reader":
             needs_media_reader = True
+        elif name == "audio_transcriber":
+            tools.append(
+                AudioTranscriberTool(
+                    session=session if stateful_python else None,
+                )
+            )
         elif name in WEB_TOOLS:
             cache: EvaluationCache | None = (
                 EvaluationCache(web_search_cache_path, name, audit)

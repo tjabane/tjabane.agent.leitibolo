@@ -132,7 +132,12 @@ async def _run_task(task: GaiaTask, agent: Agent) -> EvalResult:
         None,
     )
     if (task.file_name or task.file_path) and python is None:
-        if not any(tool.definition.name == "file_reader" for tool in agent.tools):
+        attachment_tools: set[str] = {
+            "file_reader",
+            "media_reader",
+            "audio_transcriber",
+        }
+        if not any(tool.definition.name in attachment_tools for tool in agent.tools):
             return EvalResult(
                 task, None, None, 0.0, "Attachments require the file_reader tool."
             )
@@ -159,11 +164,15 @@ async def _run_task(task: GaiaTask, agent: Agent) -> EvalResult:
                     },
                     ensure_ascii=False,
                 )
-                query += (
-                    "\n\nAttached file (local path): "
-                    + attachment
-                    + "\nUse the file_reader tool to inspect this attachment."
+                has_file_reader: bool = any(
+                    tool.definition.name == "file_reader" for tool in agent.tools
                 )
+                hint: str = (
+                    "\nUse the file_reader tool to inspect this attachment."
+                    if has_file_reader
+                    else "\nUse the appropriate attachment tool to inspect this file."
+                )
+                query += "\n\nAttached file (local path): " + attachment + hint
         run: AgentResult = await agent.run(query=query)
     except Exception as error:
         return EvalResult(
