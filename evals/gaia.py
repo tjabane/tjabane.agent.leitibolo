@@ -289,3 +289,38 @@ def load_audio_tasks(top_n: int | None = None) -> list[GaiaTask]:
             continue
         selected.append(_resolve_attachment_path(task))
     return selected
+
+
+def load_video_tasks(top_n: int | None = None) -> list[GaiaTask]:
+    """Select the tagged Level 1 video validation tasks (Q5, Q27, and Q34).
+
+    Args:
+        top_n: Maximum number of eligible tasks, or None for all matching tasks.
+
+    Returns:
+        Level 1 video tasks in dataset order with local attachment paths
+        resolved when available.
+
+    Raises:
+        ValueError: The limit is invalid or the dataset and tags disagree.
+    """
+    if top_n is not None and (type(top_n) is not int or top_n < 0):
+        raise ValueError("top_n must be a nonnegative integer or None.")
+    if top_n == 0:
+        return []
+    tags: dict[str, dict[str, str]] = read_csv(BASE / "level_1.csv")
+    tasks: list[GaiaTask] = load_tasks(level=1)
+    if len(tasks) != len(tags) or {t.task_id for t in tasks} != tags.keys():
+        raise ValueError(
+            "GAIA Level 1 validation IDs do not match the capability tags."
+        )
+    selected: list[GaiaTask] = []
+    task: GaiaTask
+    for task in tasks:
+        if len(selected) == top_n:
+            break
+        tag: dict[str, str] = tags[task.task_id]
+        if "video" not in tag["inputs"].split():
+            continue
+        selected.append(_resolve_attachment_path(task))
+    return selected

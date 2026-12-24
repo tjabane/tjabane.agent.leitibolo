@@ -24,6 +24,7 @@ from .gaia import (
     load_non_visual_tasks,
     load_spreadsheet_tasks,
     load_tasks,
+    load_video_tasks,
     load_web_visual_tasks,
 )
 from .observations import CACHE_DAYS, Audit
@@ -49,15 +50,16 @@ async def run(args: argparse.Namespace) -> int:
     b04: bool = getattr(args, "b04", False)
     b09: bool = getattr(args, "b09", False)
     audio: bool = getattr(args, "audio", False)
+    video: bool = getattr(args, "video", False)
     vision_model: str | None = getattr(args, "vision_model", None)
     vision_provider: str | None = getattr(args, "vision_provider", None)
     with_vision: bool = getattr(args, "with_vision", False) or bool(vision_model)
     with_todo: bool = getattr(args, "with_todo", False) or "todo" in (args.tools or [])
     use_sandbox: bool = b03 or b04 or b09
     stateful_python: bool = use_sandbox or (
-        audio and "run_python" in (args.tools or [])
+        (audio or video) and "run_python" in (args.tools or [])
     )
-    code_first: bool = b04 or audio
+    code_first: bool = b04 or audio or video
     instructions: str = f"{B04_PREFIX}\n\n{GAIA_PROMPT}" if code_first else GAIA_PROMPT
     if b09:
         instructions = f"{B09_PREFIX}\n\n{GAIA_PROMPT}"
@@ -79,7 +81,7 @@ async def run(args: argparse.Namespace) -> int:
         else:
             instructions = f"{TODO_PREFIX}\n\n{instructions}"
     settings: ModelSettings
-    if audio:
+    if audio or video:
         settings = ModelSettings(
             model=args.model or "gpt-5.4-mini",
             provider="openai",
@@ -132,6 +134,12 @@ async def run(args: argparse.Namespace) -> int:
             flush=True,
         )
         tasks = load_audio_tasks(args.top_n)
+    elif video:
+        print(
+            "Loading Level 1 video validation tasks (Q5, Q27, Q34)...",
+            flush=True,
+        )
+        tasks = load_video_tasks(args.top_n)
     elif non_visual:
         print("Loading non-visual GAIA Level 1 validation tasks...", flush=True)
         tasks = load_non_visual_tasks(args.top_n)
@@ -171,6 +179,7 @@ async def run(args: argparse.Namespace) -> int:
         "web_visual": web_visual,
         "images": images,
         "audio": audio,
+        "video": video,
         "with_vision": with_vision,
         "with_todo": with_todo,
         "vision_model": vision_settings.model if vision_settings else None,
@@ -354,6 +363,14 @@ def main() -> None:
         ),
     )
     selection.add_argument(
+        "--video",
+        action="store_true",
+        help=(
+            "Select the 3 Level 1 video tasks (Q5, Q27, Q34) with web_search, "
+            "run_python, todo, and video_reader on OpenAI gpt-5.4-mini."
+        ),
+    )
+    selection.add_argument(
         "--all-modalities",
         action="store_true",
         help="Include visual and multimedia tasks in the selection.",
@@ -428,6 +445,7 @@ def main() -> None:
             "file_reader",
             "media_reader",
             "audio_transcriber",
+            "video_reader",
             "todo",
         ),
         default=None,
@@ -447,11 +465,14 @@ def main() -> None:
         parser.error("--web-visual requires --level 1")
     if args.images and args.level != 1:
         parser.error("--images requires --level 1")
+    if args.video and args.level != 1:
+        parser.error("--video requires --level 1")
     args.non_visual = (
         not args.spreadsheets
         and not args.web_visual
         and not args.images
         and not args.audio
+        and not args.video
         and args.level == 1
         and not args.all_modalities
         and not args.exclude_attachments
@@ -463,11 +484,14 @@ def main() -> None:
         and not args.web_visual
         and not args.images
         and not args.audio
+        and not args.video
     ):
         args.top_n = 5
     if args.tools is None:
         if args.audio:
             args.tools = ["run_python", "todo", "audio_transcriber"]
+        elif args.video:
+            args.tools = ["web_search", "run_python", "todo", "video_reader"]
         else:
             args.tools = ["math", "web_search"]
             if args.non_visual or args.spreadsheets or args.web_visual or args.images:

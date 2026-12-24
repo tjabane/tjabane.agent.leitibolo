@@ -20,6 +20,7 @@ from agent_harness.tools import (
     SandboxSession,
     ShellTool,
     TodoTool,
+    VideoReaderTool,
     WebBrowseTool,
     WebSearchTool,
 )
@@ -144,6 +145,7 @@ async def create_agent(
         "file_reader": FileReaderTool,
         "media_reader": ImageReaderTool,
         "audio_transcriber": AudioTranscriberTool,
+        "video_reader": VideoReaderTool,
         "todo": TodoTool,
     }
     names: list[str] = list(dict.fromkeys(tool_names))
@@ -169,6 +171,12 @@ async def create_agent(
         elif name == "audio_transcriber":
             tools.append(
                 AudioTranscriberTool(
+                    session=session if stateful_python else None,
+                )
+            )
+        elif name == "video_reader":
+            tools.append(
+                VideoReaderTool(
                     session=session if stateful_python else None,
                 )
             )

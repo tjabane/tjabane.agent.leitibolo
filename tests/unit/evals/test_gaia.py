@@ -11,6 +11,7 @@ from evals.gaia import (
     load_non_visual_tasks,
     load_spreadsheet_tasks,
     load_tasks,
+    load_video_tasks,
     load_web_visual_tasks,
 )
 
@@ -205,3 +206,24 @@ class GaiaLoaderTests(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "top_n"):
             load_audio_tasks(-1)
+
+    def test_video_cohort_selects_q5_q27_and_q34(self) -> None:
+        """Select only Q5, Q27, and Q34 from Level 1 capability tags."""
+        tags: dict[str, dict[str, str]] = read_csv(BASE / "level_1.csv")
+        rows: list[dict[str, str]] = [
+            {"task_id": key, "Question": "Q", "Level": "1"} for key in tags
+        ]
+        with patch("evals.gaia.load_dataset", return_value=rows):
+            tasks: list[GaiaTask] = load_video_tasks()
+            self.assertEqual(len(tasks), 3)
+            self.assertEqual(
+                [int(tags[t.task_id]["number"]) for t in tasks], [5, 27, 34]
+            )
+            self.assertEqual(load_video_tasks(2), tasks[:2])
+            self.assertEqual(load_video_tasks(0), [])
+            rows.pop()
+            with self.assertRaisesRegex(ValueError, "IDs"):
+                load_video_tasks()
+
+        with self.assertRaisesRegex(ValueError, "top_n"):
+            load_video_tasks(-1)

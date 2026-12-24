@@ -1,7 +1,12 @@
 """Tool implementations available to agents."""
 
 from .exa_search import ExaSearchTool
-from .files import AudioTranscriberTool, FileReaderTool, ImageReaderTool
+from .files import (
+    AudioTranscriberTool,
+    FileReaderTool,
+    ImageReaderTool,
+    VideoReaderTool,
+)
 from .math import MathTool
 from .python_runner import PythonTool, SandboxSession, ShellTool
 from .todo import TodoItem, TodoTool
@@ -20,6 +25,7 @@ __all__: list[str] = [
     "ShellTool",
     "TodoItem",
     "TodoTool",
+    "VideoReaderTool",
     "WebBrowseTool",
     "WebSearchCache",
     "WebSearchTool",

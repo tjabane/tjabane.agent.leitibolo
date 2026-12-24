@@ -543,3 +543,62 @@ class EvalsCliTests(unittest.TestCase):
             self.assertEqual(
                 metadata["tools"], ["run_python", "todo", "audio_transcriber"]
             )
+
+    def test_video_cohort_uses_openai_gpt54_mini_and_video_tools(self) -> None:
+        """Run video tasks with web_search, run_python, todo, video_reader."""
+        task: GaiaTask = GaiaTask(
+            "a1e91b78-d3d8-4675-bb8d-62741b4b68a6",
+            "Count simultaneous bird species.",
+            1,
+            "3",
+            "",
+            "",
+            None,
+        )
+        client: AsyncMock = AsyncMock()
+        client.__aenter__.return_value = client
+        client.generate.return_value = Ok(
+            ModelResponse(StopReason.COMPLETED, [ModelMessage("FINAL ANSWER: 3")])
+        )
+        directory: str
+        with (
+            TemporaryDirectory() as directory,
+            patch.dict(
+                os.environ,
+                {
+                    "MODEL_PROVIDER": "auto",
+                    "OPENAI_API_KEY": "sk-test",
+                    "TAVILY_API_KEY": "tvly-test",
+                },
+            ),
+            patch("sys.argv", ["evals", "--video", "--output-dir", directory]),
+            patch("evals.__main__.load_video_tasks", return_value=[task]) as loader,
+            patch(
+                "evals.agent_factory.OpenAIModelClient", return_value=client
+            ) as openai_cls,
+            redirect_stdout(io.StringIO()),
+        ):
+            with self.assertRaises(SystemExit) as exit_result:
+                main()
+            self.assertEqual(exit_result.exception.code, 0)
+            loader.assert_called_once_with(None)
+            openai_cls.assert_called_once()
+            self.assertEqual(openai_cls.call_args.kwargs["model"], "gpt-5.4-mini")
+            request: ModelRequest = client.generate.await_args.args[0]
+            self.assertEqual(
+                [t.name for t in request.tools],
+                ["web_search", "run_python", "todo", "video_reader"],
+            )
+            self.assertTrue(request.instructions.startswith(CODE_TODO_PREFIX))
+            report_path: Path = next(Path(directory).glob("*/results.json"))
+            metadata: dict[str, object] = json.loads(
+                report_path.read_text(encoding="utf-8")
+            )["metadata"]
+            self.assertTrue(metadata["video"])
+            self.assertFalse(metadata["non_visual"])
+            self.assertEqual(metadata["model"], "gpt-5.4-mini")
+            self.assertEqual(metadata["provider"], "openai")
+            self.assertEqual(
+                metadata["tools"],
+                ["web_search", "run_python", "todo", "video_reader"],
+            )
