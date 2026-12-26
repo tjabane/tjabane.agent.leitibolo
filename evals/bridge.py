@@ -15,11 +15,12 @@ from agent_harness.tools import PythonTool, SandboxSession
 
 _HELPERS: str = r"""
 def _host_web(name: str, arguments: dict) -> dict:
-    import json, time
+    import json, os, time
     from pathlib import Path
     from uuid import uuid4
     key: str = uuid4().hex
-    path: Path = Path("/tmp/" + key + ".json")
+    tmp_dir: str = os.environ.get("SANDBOX_TMP_DIR", "/tmp")
+    path: Path = Path(tmp_dir) / (key + ".json")
     print("\n_MARKER_" + json.dumps([key, name, arguments]), flush=True)
     deadline: float = time.monotonic() + 40
     while time.monotonic() < deadline:

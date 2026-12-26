@@ -4,6 +4,7 @@ import asyncio
 from collections.abc import AsyncGenerator, Iterable
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Literal
 
 from agent_harness.agent.agent import Agent
 from agent_harness.agent.policy import AgentPolicy
@@ -12,9 +13,11 @@ from agent_harness.llm import HuggingFaceModelClient, OpenAIModelClient
 from agent_harness.llm.usage import TokenUsage
 from agent_harness.tools import (
     AudioTranscriberTool,
+    DelegateTool,
     ExaSearchTool,
     FileReaderTool,
     ImageReaderTool,
+    LocalSandboxSession,
     MathTool,
     PythonTool,
     SandboxSession,
@@ -100,7 +103,10 @@ async def create_agent(
     tool_names: Iterable[str] = ("math", "web_search"),
     stateful_python: bool = False,
     bridge: bool = False,
+    delegate: bool = False,
+    worker_max_iterations: int = 8,
     python_internet: bool = False,
+    sandbox_backend: Literal["e2b", "local"] = "e2b",
     max_iterations: int = 10,
     max_tokens: int = 2048,
     web_search_cache_path: str | Path | None = ".runs/cache/web_search.sqlite3",
@@ -132,6 +138,8 @@ async def create_agent(
     """
     if type(max_iterations) is not int or max_iterations <= 0:
         raise ValueError("max_iterations must be a positive integer.")
+    if type(worker_max_iterations) is not int or worker_max_iterations <= 0:
+        raise ValueError("worker_max_iterations must be a positive integer.")
     if type(max_tokens) is not int or max_tokens <= 0:
         raise ValueError("max_tokens must be a positive integer.")
 
@@ -146,6 +154,7 @@ async def create_agent(
         "media_reader": ImageReaderTool,
         "audio_transcriber": AudioTranscriberTool,
         "video_reader": VideoReaderTool,
+        "delegate_code": DelegateTool,
         "todo": TodoTool,
     }
     names: list[str] = list(dict.fromkeys(tool_names))
@@ -153,48 +162,68 @@ async def create_agent(
     for name in names:
         if name not in tool_types:
             raise ValueError(f"Unknown tool: {name!r}.")
+    if bridge and delegate:
+        raise ValueError("Cannot enable both bridge and delegate modes together.")
+    if sandbox_backend not in ("e2b", "local"):
+        raise ValueError(f"Unknown sandbox backend: {sandbox_backend!r}.")
     tools: list[Tool] = []
-    session: SandboxSession = SandboxSession(
-        stateful=stateful_python, internet=python_internet
+    session: SandboxSession = (
+        LocalSandboxSession(stateful=stateful_python, internet=python_internet)
+        if sandbox_backend == "local"
+        else SandboxSession(stateful=stateful_python, internet=python_internet)
     )
     if bridge and (names != ["run_python"] or not stateful_python):
         raise ValueError("The bridge requires persistent run_python alone.")
+    if delegate and not stateful_python:
+        raise ValueError("Delegate mode requires stateful_python=True.")
     nested: dict[str, Tool] = {}
     needs_media_reader: bool = False
-    for name in ["web_search", "web_browse"] if bridge else names:
-        if name == "run_python":
-            tools.append(PythonTool(session=session))
-        elif name == "run_shell":
-            tools.append(ShellTool(session=session))
-        elif name == "media_reader":
-            needs_media_reader = True
-        elif name == "audio_transcriber":
-            tools.append(
-                AudioTranscriberTool(
-                    session=session if stateful_python else None,
+    needs_delegate: bool = delegate
+    for name in ["web_search", "web_browse"] if (bridge or delegate) else []:
+        cache: EvaluationCache | None = (
+            EvaluationCache(web_search_cache_path, name, audit)
+            if web_search_cache_path is not None
+            else None
+        )
+        web_tool: Tool = tool_types[name](cache=cache)
+        if audit:
+            web_tool = ObservedTool(web_tool, audit)
+        nested[name] = web_tool
+
+    if not bridge:
+        for name in names:
+            if name == "run_python":
+                tools.append(PythonTool(session=session))
+            elif name == "run_shell":
+                tools.append(ShellTool(session=session))
+            elif name == "media_reader":
+                needs_media_reader = True
+            elif name == "delegate_code":
+                needs_delegate = True
+            elif name == "audio_transcriber":
+                tools.append(
+                    AudioTranscriberTool(
+                        session=session if stateful_python else None,
+                    )
                 )
-            )
-        elif name == "video_reader":
-            tools.append(
-                VideoReaderTool(
-                    session=session if stateful_python else None,
+            elif name == "video_reader":
+                tools.append(
+                    VideoReaderTool(
+                        session=session if stateful_python else None,
+                    )
                 )
-            )
-        elif name in WEB_TOOLS:
-            cache: EvaluationCache | None = (
-                EvaluationCache(web_search_cache_path, name, audit)
-                if web_search_cache_path is not None
-                else None
-            )
-            tool: Tool = tool_types[name](cache=cache)
-            if audit:
-                tool = ObservedTool(tool, audit)
-            if bridge:
-                nested[name] = tool
-            else:
+            elif name in WEB_TOOLS:
+                web_cache: EvaluationCache | None = (
+                    EvaluationCache(web_search_cache_path, name, audit)
+                    if web_search_cache_path is not None
+                    else None
+                )
+                tool: Tool = tool_types[name](cache=web_cache)
+                if audit:
+                    tool = ObservedTool(tool, audit)
                 tools.append(tool)
-        else:
-            tools.append(tool_types[name]())
+            else:
+                tools.append(tool_types[name]())
 
     if bridge:
         tools.append(BridgePythonTool(session, nested))
@@ -208,6 +237,20 @@ async def create_agent(
             max_tokens,
             usage,
         ) as vision_client:
+            if needs_delegate:
+                worker_tools: list[Tool] = [
+                    BridgePythonTool(session, nested)
+                    if nested
+                    else PythonTool(session=session)
+                ]
+                tools.append(
+                    DelegateTool(
+                        client,
+                        worker_tools,
+                        max_iterations=worker_max_iterations,
+                        session=session if stateful_python else None,
+                    )
+                )
             if needs_media_reader:
                 tools.append(
                     ImageReaderTool(
@@ -223,6 +266,7 @@ async def create_agent(
                     tools=tools,
                     max_iterations=max_iterations,
                     policy=policy,
+                    empty_response_retries=2,
                 )
             finally:
                 if session.stateful:

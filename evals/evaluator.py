@@ -18,7 +18,7 @@ from deepeval.test_case import ToolCall as EvalToolCall
 from agent_harness.agent.agent import Agent, AgentResult
 from agent_harness.agent.messages import ToolCall, ToolResult
 from agent_harness.library.result import Err, Ok
-from agent_harness.tools import PythonTool, TodoTool
+from agent_harness.tools import DelegateTool, PythonTool, TodoTool
 
 from .gaia import GaiaTask
 from .metrics import AnswerMatchMetric, semantic_correctness
@@ -123,15 +123,17 @@ async def _run_task(task: GaiaTask, agent: Agent) -> EvalResult:
     for tool in agent.tools:
         if isinstance(tool, TodoTool):
             tool.reset()
-    python: PythonTool | None = next(
+    sandbox_tool: PythonTool | DelegateTool | None = next(
         (
             tool
             for tool in agent.tools
-            if isinstance(tool, PythonTool) and tool.session.stateful
+            if isinstance(tool, (PythonTool, DelegateTool))
+            and tool.session is not None
+            and tool.session.stateful
         ),
         None,
     )
-    if (task.file_name or task.file_path) and python is None:
+    if (task.file_name or task.file_path) and sandbox_tool is None:
         attachment_tools: set[str] = {
             "file_reader",
             "media_reader",
@@ -151,9 +153,9 @@ async def _run_task(task: GaiaTask, agent: Agent) -> EvalResult:
                     f"Download the attachment and set file_path to its local path: "
                     f"{task.file_path or task.file_name}"
                 )
-            if python is not None:
+            if sandbox_tool is not None:
                 remote: str = await asyncio.to_thread(
-                    python.stage_file, Path(task.file_path)
+                    sandbox_tool.stage_file, Path(task.file_path)
                 )
                 query += f"\n\nAttached file in the Python sandbox: {remote}"
             else:
@@ -183,8 +185,8 @@ async def _run_task(task: GaiaTask, agent: Agent) -> EvalResult:
             f"{type(error).__name__}: {error}",
         )
     finally:
-        if python is not None:
-            await asyncio.to_thread(python.close)
+        if sandbox_tool is not None:
+            await asyncio.to_thread(sandbox_tool.close)
     duration = perf_counter() - started
 
     if isinstance(run.result, Err):

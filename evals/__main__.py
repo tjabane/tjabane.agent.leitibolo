@@ -32,6 +32,7 @@ from .prompts import (
     B04_PREFIX,
     B09_PREFIX,
     CODE_TODO_PREFIX,
+    DELEGATOR_PREFIX,
     GAIA_PROMPT,
     TODO_PREFIX,
 )
@@ -49,19 +50,33 @@ async def run(args: argparse.Namespace) -> int:
     b03: bool = getattr(args, "b03", False)
     b04: bool = getattr(args, "b04", False)
     b09: bool = getattr(args, "b09", False)
+    delegate: bool = getattr(args, "delegate", False)
+    worker_max_iterations: int = getattr(args, "worker_max_iterations", 8)
+    sandbox_backend: str = getattr(args, "sandbox", "local")
     audio: bool = getattr(args, "audio", False)
     video: bool = getattr(args, "video", False)
     vision_model: str | None = getattr(args, "vision_model", None)
     vision_provider: str | None = getattr(args, "vision_provider", None)
     with_vision: bool = getattr(args, "with_vision", False) or bool(vision_model)
-    with_todo: bool = getattr(args, "with_todo", False) or "todo" in (args.tools or [])
-    use_sandbox: bool = b03 or b04 or b09
+    with_todo: bool = (
+        getattr(args, "with_todo", False) or delegate or "todo" in (args.tools or [])
+    )
+    use_sandbox: bool = b03 or b04 or b09 or delegate
     stateful_python: bool = use_sandbox or (
         (audio or video) and "run_python" in (args.tools or [])
     )
     code_first: bool = b04 or audio or video
     instructions: str = f"{B04_PREFIX}\n\n{GAIA_PROMPT}" if code_first else GAIA_PROMPT
-    if b09:
+    if delegate:
+        instructions = f"{DELEGATOR_PREFIX}\n\n{GAIA_PROMPT}"
+        args.tools = ["todo", "delegate_code"]
+        if with_vision:
+            args.tools.append("media_reader")
+        if audio:
+            args.tools.append("audio_transcriber")
+        if video:
+            args.tools.append("video_reader")
+    elif b09:
         instructions = f"{B09_PREFIX}\n\n{GAIA_PROMPT}"
         args.tools = ["run_python"]
     elif use_sandbox:
@@ -75,7 +90,7 @@ async def run(args: argparse.Namespace) -> int:
             args.tools = [*args.tools, "media_reader"]
         if with_todo and "todo" not in args.tools:
             args.tools = [*args.tools, "todo"]
-    if with_todo:
+    if with_todo and not delegate:
         if code_first:
             instructions = f"{CODE_TODO_PREFIX}\n\n{GAIA_PROMPT}"
         else:
@@ -188,6 +203,9 @@ async def run(args: argparse.Namespace) -> int:
         "b03": b03,
         "b04": b04,
         "b09": b09,
+        "delegate": delegate,
+        "worker_max_iterations": worker_max_iterations if delegate else None,
+        "sandbox": sandbox_backend,
         "max_iterations": args.max_iterations,
         "max_tokens": args.max_tokens,
         "instructions": AgentPolicy().amend_instructions(
@@ -212,7 +230,10 @@ async def run(args: argparse.Namespace) -> int:
             instructions=instructions,
             stateful_python=stateful_python,
             python_internet=stateful_python,
+            sandbox_backend=sandbox_backend,  # type: ignore[arg-type]
             bridge=b09,
+            delegate=delegate,
+            worker_max_iterations=worker_max_iterations,
             max_iterations=args.max_iterations,
             max_tokens=args.max_tokens,
             audit=audit,
@@ -310,6 +331,15 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Run GAIA validation evaluations.")
     experiment: argparse._MutuallyExclusiveGroup = parser.add_mutually_exclusive_group()
     experiment.add_argument(
+        "--delegate",
+        action="store_true",
+        help=(
+            "CodeDelegator + PTC preset: Persistent Delegator (todo + "
+            "delegate_code) dispatching ephemeral PTC workers on a shared "
+            "persistent Python sandbox."
+        ),
+    )
+    experiment.add_argument(
         "--b09",
         action="store_true",
         help="Expose host web functions inside persistent Python.",
@@ -395,6 +425,18 @@ def main() -> None:
         "--output-dir", default=".runs/evals", help="Parent directory for saved runs."
     )
     parser.add_argument("--max-iterations", type=positive_int, default=10)
+    parser.add_argument(
+        "--worker-max-iterations",
+        type=positive_int,
+        default=8,
+        help="Maximum model turns per delegated worker call (default: 8).",
+    )
+    parser.add_argument(
+        "--sandbox",
+        choices=("local", "e2b"),
+        default="local",
+        help="Python sandbox backend: local subprocess (default) or remote E2B.",
+    )
     parser.add_argument("--max-tokens", type=positive_int, default=2048)
     parser.add_argument(
         "--reasoning-effort",
@@ -446,12 +488,13 @@ def main() -> None:
             "media_reader",
             "audio_transcriber",
             "video_reader",
+            "delegate_code",
             "todo",
         ),
         default=None,
     )
     args: argparse.Namespace = parser.parse_args()
-    if (args.b03 or args.b04 or args.b09) and args.tools is not None:
+    if (args.b03 or args.b04 or args.b09 or args.delegate) and args.tools is not None:
         parser.error("The selected experiment already defines its tools.")
     if args.b09 and (args.with_vision or args.vision_model or args.with_todo):
         parser.error(

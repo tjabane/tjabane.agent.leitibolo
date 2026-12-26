@@ -121,6 +121,8 @@ class PythonTool(SandboxTool):
         for attempt in range(2):
             try:
                 with self.session.acquire() as sandbox:
+                    if getattr(self.session, "is_local", False):
+                        return str(sandbox.stage_local_file(path))
                     sandbox.files.write(remote, content)
                     if sandbox.files.read(remote, format="bytes") != content:
                         raise OSError("Sandbox attachment verification failed.")

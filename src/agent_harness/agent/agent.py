@@ -5,6 +5,7 @@ import inspect
 from collections.abc import Awaitable
 from contextvars import Token
 from dataclasses import dataclass
+from typing import Literal
 
 from agent_harness.agent.context import ACTIVE_CALL, Context
 from agent_harness.agent.messages import ModelMessage, ToolCall, ToolResult, UserMessage
@@ -30,6 +31,7 @@ class Agent:
         max_iterations: int = 10,
         *,
         policy: AgentPolicy | None = None,
+        empty_response_retries: int = 0,
     ) -> None:
         """Configure the agent and apply its instruction policy once.
 
@@ -39,7 +41,14 @@ class Agent:
             tools: Tools available throughout the execution loop.
             max_iterations: Maximum model turns per task.
             policy: Instruction policy; defaults to communicating the turn budget.
+            empty_response_retries: Bounded retries when a COMPLETED response
+                contains no model message.
+
+        Raises:
+            ValueError: If empty_response_retries is negative.
         """
+        if type(empty_response_retries) is not int or empty_response_retries < 0:
+            raise ValueError("empty_response_retries must be a nonnegative integer.")
         self.policy: AgentPolicy = policy if policy is not None else AgentPolicy()
         self.instructions: str = self.policy.amend_instructions(
             instructions=instructions, max_iterations=max_iterations
@@ -47,15 +56,21 @@ class Agent:
         self.model_client: ModelClient = model_client
         self.tools: list[Tool] = tools
         self.max_iterations: int = max_iterations
+        self.empty_response_retries: int = empty_response_retries
 
     async def run(self, query: str) -> AgentResult:
         context: Context = Context()
         context.add_event(message=UserMessage(content=query))
+        empty_retries_used: int = 0
         iteration: int
         for iteration in range(self.max_iterations):
-            instructions: str = self.instructions
-            if iteration == self.max_iterations - 1:
-                instructions = self.policy.final_turn_instructions(self.instructions)
+            is_final_turn: bool = iteration == self.max_iterations - 1
+            instructions: str = (
+                self.policy.final_turn_instructions(self.instructions)
+                if is_final_turn
+                else self.instructions
+            )
+            tool_choice: Literal["auto", "none"] = "none" if is_final_turn else "auto"
             request: ModelRequest = ModelRequest(
                 instructions=instructions,
                 messages=[
@@ -64,7 +79,7 @@ class Agent:
                     if event.parent_call_id is None
                 ],
                 tools=[tool.definition for tool in self.tools],
-                tool_choice="auto",
+                tool_choice=tool_choice,
             )
             model_result: Result[ModelResponse, str] = await self.model_client.generate(
                 request
@@ -81,6 +96,13 @@ class Agent:
                         return AgentResult(
                             result=Ok(value=message.content), context=context
                         )
+                if (
+                    response.stop_reason == StopReason.COMPLETED
+                    and empty_retries_used < self.empty_response_retries
+                    and not is_final_turn
+                ):
+                    empty_retries_used += 1
+                    continue
             elif response.stop_reason == StopReason.TOOL_CALL:
                 tool_calls: list[ToolCall] = [
                     message

@@ -15,6 +15,7 @@ from evals.prompts import (
     B04_PREFIX,
     B09_PREFIX,
     CODE_TODO_PREFIX,
+    DELEGATOR_PREFIX,
     GAIA_PROMPT,
 )
 
@@ -602,3 +603,48 @@ class EvalsCliTests(unittest.TestCase):
                 metadata["tools"],
                 ["web_search", "run_python", "todo", "video_reader"],
             )
+
+    def test_delegate_preset_wires_delegator_prompt_and_tools(self) -> None:
+        """Wire --delegate with DELEGATOR_PREFIX, todo, and delegate_code."""
+        task: GaiaTask = GaiaTask("id", "Add two and two.", 1, "4", "", "", None)
+        client: AsyncMock = AsyncMock()
+        client.__aenter__.return_value = client
+        client.generate.return_value = Ok(
+            ModelResponse(StopReason.COMPLETED, [ModelMessage("FINAL ANSWER: 4")])
+        )
+        directory: str
+        with (
+            TemporaryDirectory() as directory,
+            patch.dict(
+                os.environ, {"MODEL_PROVIDER": "auto", "TAVILY_API_KEY": "test"}
+            ),
+            patch(
+                "sys.argv",
+                [
+                    "evals",
+                    "--delegate",
+                    "--worker-max-iterations",
+                    "6",
+                    "--output-dir",
+                    directory,
+                ],
+            ),
+            patch("evals.__main__.load_non_visual_tasks", return_value=[task]),
+            patch("evals.agent_factory.HuggingFaceModelClient", return_value=client),
+            redirect_stdout(io.StringIO()),
+        ):
+            with self.assertRaises(SystemExit) as exit_result:
+                main()
+            self.assertEqual(exit_result.exception.code, 0)
+            request: ModelRequest = client.generate.await_args.args[0]
+            self.assertEqual(
+                [t.name for t in request.tools],
+                ["todo", "delegate_code"],
+            )
+            self.assertTrue(request.instructions.startswith(DELEGATOR_PREFIX))
+            report_path: Path = next(Path(directory).glob("*/results.json"))
+            metadata: dict[str, object] = json.loads(
+                report_path.read_text(encoding="utf-8")
+            )["metadata"]
+            self.assertTrue(metadata["delegate"])
+            self.assertEqual(metadata["worker_max_iterations"], 6)

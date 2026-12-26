@@ -116,7 +116,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(agent.instructions, base_instructions)
         self.assertEqual(requests[2].tools, [tool.definition])
-        self.assertEqual(requests[2].tool_choice, "auto")
+        self.assertEqual(requests[2].tool_choice, "none")
         self.assertEqual(len(tool.calls), 3)
         self.assertEqual(result.result, Ok("6"))
 
@@ -183,9 +183,11 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(requests[0].instructions, "Policy-amended instructions.")
         self.assertEqual(requests[1].instructions, "Policy final-turn instructions.")
         request: ModelRequest
-        for request in requests:
+        for index, request in enumerate(requests):
             self.assertEqual(request.tools, [tool.definition])
-            self.assertEqual(request.tool_choice, "auto")
+            self.assertEqual(
+                request.tool_choice, "none" if index == len(requests) - 1 else "auto"
+            )
         self.assertEqual(tool.calls, [{"a": 2, "b": 2}])
         policy.amend_instructions.assert_called_once()
         policy.final_turn_instructions.assert_called_once_with(
@@ -332,6 +334,31 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             [UserMessage(content="What is 2 + 2?")],
         )
         self.assertEqual(tool.calls, [])
+
+    async def test_run_retries_empty_completed_response_when_configured(self) -> None:
+        tool = AddTool()
+        model_client = AsyncMock(spec=ModelClient)
+        model_client.generate.side_effect = [
+            Ok(ModelResponse(stop_reason=StopReason.COMPLETED, messages=[])),
+            Ok(
+                ModelResponse(
+                    stop_reason=StopReason.COMPLETED,
+                    messages=[ModelMessage(content="4")],
+                )
+            ),
+        ]
+        agent = Agent(
+            "Answer the question.",
+            model_client,
+            [tool],
+            max_iterations=3,
+            empty_response_retries=2,
+        )
+
+        result = await agent.run("What is 2 + 2?")
+
+        self.assertEqual(model_client.generate.await_count, 2)
+        self.assertEqual(result.result, Ok("4"))
 
     async def test_run_rejects_tool_call_response_without_tool_calls(self) -> None:
         tool = AddTool()
@@ -692,7 +719,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             else:
                 self.assertEqual(call.args[0].instructions, agent.instructions)
             self.assertEqual(call.args[0].tools, [tool.definition])
-            self.assertEqual(call.args[0].tool_choice, "auto")
+            self.assertEqual(call.args[0].tool_choice, "none" if index == 2 else "auto")
             history.extend(
                 [
                     tool_calls[index],
