@@ -9,7 +9,7 @@ from typing import Any
 from openai import AsyncOpenAI
 
 from agent_harness.agent.tool import Tool, ToolDefinition
-from agent_harness.tools.python_runner import SandboxSession
+from agent_harness.tools.sandbox import BaseSandboxSession
 
 _DEFAULT_MODEL: str = "gpt-4o-mini-transcribe"
 _MAX_FILE_BYTES: int = 25 * 1024 * 1024
@@ -36,7 +36,7 @@ class AudioTranscriberTool(Tool):
         *,
         model: str = _DEFAULT_MODEL,
         api_key: str | None = None,
-        session: SandboxSession | None = None,
+        session: BaseSandboxSession | None = None,
         timeout: float = 120.0,
         max_retries: int = 2,
         client: AsyncOpenAI | None = None,
@@ -63,7 +63,7 @@ class AudioTranscriberTool(Tool):
             raise ValueError("max_retries must be a nonnegative integer.")
         self._model: str = model.strip()
         self._api_key: str | None = api_key
-        self._session: SandboxSession | None = session
+        self._session: BaseSandboxSession | None = session
         self._timeout: float = timeout
         self._max_retries: int = max_retries
         self._client: AsyncOpenAI | None = client

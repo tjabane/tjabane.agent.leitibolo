@@ -15,9 +15,10 @@ from e2b import (
 from e2b_code_interpreter import Execution, Result, Sandbox
 
 from agent_harness.agent.tool import Tool, ToolDefinition
+from agent_harness.tools.sandbox import BaseSandboxSession
 
 
-class SandboxSession:
+class SandboxSession(BaseSandboxSession):
     """Own the E2B sandbox used by sequential tool calls."""
 
     def __init__(self, *, stateful: bool = False, internet: bool = False) -> None:
@@ -27,9 +28,40 @@ class SandboxSession:
             internet: Allow outbound internet access from the sandbox.
             stateful: Keep a sandbox until close() is called.
         """
-        self.internet: bool = internet
-        self.stateful: bool = stateful
+        super().__init__(stateful=stateful, internet=internet)
         self._sandbox: Sandbox | None = None
+
+    def stage_file(self, path: Path) -> str:
+        """Upload a local attachment into the persistent E2B sandbox.
+
+        Args:
+            path: Local attachment path to upload.
+
+        Returns:
+            Absolute sandbox path under ``/home/user/``.
+
+        Raises:
+            ValueError: If the session is not stateful.
+            OSError: If reading or verifying the attachment fails.
+        """
+        if not self.stateful:
+            raise ValueError("Attachments require a persistent sandbox.")
+        remote: str = f"/home/user/{path.name}"
+        content: bytes = path.read_bytes()
+        sandbox: Sandbox
+        attempt: int
+        for attempt in range(2):
+            try:
+                with self.acquire() as sandbox:
+                    sandbox.files.write(remote, content)
+                    if sandbox.files.read(remote, format="bytes") != content:
+                        raise OSError("Sandbox attachment verification failed.")
+                break
+            except (SandboxUnreachableException, TimeoutException):
+                if attempt:
+                    raise
+                self.close()
+        return remote
 
     def close(self) -> None:
         """Terminate the current session and discard its state."""
@@ -74,7 +106,7 @@ class SandboxTool(Tool):
     def __init__(
         self,
         *,
-        session: SandboxSession | None = None,
+        session: BaseSandboxSession | None = None,
         stateful: bool = False,
         internet: bool = False,
     ) -> None:
@@ -85,7 +117,7 @@ class SandboxTool(Tool):
             stateful: Keep the new sandbox until close() is called.
             internet: Enable outbound traffic for a new sandbox.
         """
-        self.session: SandboxSession = session or SandboxSession(
+        self.session: BaseSandboxSession = session or SandboxSession(
             stateful=stateful, internet=internet
         )
 
@@ -112,26 +144,7 @@ class PythonTool(SandboxTool):
             ValueError: The session cannot persist files.
             OSError: Reading or verifying the attachment failed.
         """
-        if not self.session.stateful:
-            raise ValueError("Attachments require a persistent sandbox.")
-        remote: str = f"/home/user/{path.name}"
-        content: bytes = path.read_bytes()
-        sandbox: Sandbox
-        attempt: int
-        for attempt in range(2):
-            try:
-                with self.session.acquire() as sandbox:
-                    if getattr(self.session, "is_local", False):
-                        return str(sandbox.stage_local_file(path))
-                    sandbox.files.write(remote, content)
-                    if sandbox.files.read(remote, format="bytes") != content:
-                        raise OSError("Sandbox attachment verification failed.")
-                break
-            except (SandboxUnreachableException, TimeoutException):
-                if attempt:
-                    raise
-                self.close()
-        return remote
+        return self.session.stage_file(path)
 
     @property
     def definition(self) -> ToolDefinition:

@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 
 from PIL import Image
 
-from agent_harness.agent.agent import Agent
+from agent_harness.agent import ToolLoopAgent as Agent
 from agent_harness.agent.messages import (
     ToolCall,
     ToolResult,

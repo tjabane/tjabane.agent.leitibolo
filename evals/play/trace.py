@@ -5,7 +5,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from agent_harness.agent.agent import AgentResult
+from agent_harness.agent import AgentResult
 from agent_harness.agent.context import Event
 from agent_harness.agent.messages import Message, ToolCall
 from agent_harness.library.result import Err, Ok

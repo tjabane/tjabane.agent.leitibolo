@@ -9,7 +9,7 @@ from e2b import SandboxUnreachableException
 from evals.evaluator import EvalResult, _run_task
 from evals.gaia import GaiaTask
 
-from agent_harness.agent.agent import Agent
+from agent_harness.agent import ToolLoopAgent as Agent
 from agent_harness.agent.messages import ModelMessage
 from agent_harness.library.result import Ok
 from agent_harness.llm import ModelClient, ModelRequest, ModelResponse, StopReason

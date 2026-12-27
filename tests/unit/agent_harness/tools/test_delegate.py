@@ -3,7 +3,8 @@
 import unittest
 from typing import Any
 
-from agent_harness.agent.agent import Agent, AgentResult
+from agent_harness.agent import AgentResult
+from agent_harness.agent import ToolLoopAgent as Agent
 from agent_harness.agent.context import Event
 from agent_harness.agent.messages import (
     ModelMessage,

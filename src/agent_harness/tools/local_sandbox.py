@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from .python_runner import SandboxSession
+from .sandbox import BaseSandboxSession
 
 _WORKER_SCRIPT: str = r"""
 import ast
@@ -456,20 +456,37 @@ class LocalSandbox:
             pass
 
 
-class LocalSandboxSession(SandboxSession):
+class LocalSandboxSession(BaseSandboxSession):
     """Drop-in local subprocess replacement for E2B's SandboxSession."""
-
-    is_local: bool = True
 
     def __init__(self, *, stateful: bool = False, internet: bool = False) -> None:
         """Configure local sandbox reuse.
 
         Args:
             stateful: Keep a single local Python worker until ``close()`` is called.
-            internet: Preserved for interface parity with ``SandboxSession``.
+            internet: Preserved for interface parity with ``BaseSandboxSession``.
         """
         super().__init__(stateful=stateful, internet=internet)
         self._local_sandbox: LocalSandbox | None = None
+
+    def stage_file(self, path: Path) -> str:
+        """Copy a local attachment into the persistent local sandbox home directory.
+
+        Args:
+            path: Existing host file path to copy.
+
+        Returns:
+            Concrete local path inside the sandbox home directory.
+
+        Raises:
+            ValueError: If the session is not stateful.
+            OSError: If copying the file fails.
+        """
+        if not self.stateful:
+            raise ValueError("Attachments require a persistent sandbox.")
+        sandbox: LocalSandbox
+        with self.acquire() as sandbox:
+            return sandbox.stage_local_file(path)
 
     def close(self) -> None:
         """Terminate the local worker and clean up its temporary directory."""

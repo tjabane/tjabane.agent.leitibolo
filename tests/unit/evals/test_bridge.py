@@ -10,7 +10,8 @@ from unittest.mock import AsyncMock, Mock, patch
 from e2b_code_interpreter import Execution, OutputMessage
 from evals.bridge import BridgePythonTool
 
-from agent_harness.agent.agent import Agent, AgentResult
+from agent_harness.agent import AgentResult
+from agent_harness.agent import ToolLoopAgent as Agent
 from agent_harness.agent.messages import ModelMessage, ToolCall
 from agent_harness.agent.tool import Tool
 from agent_harness.library.result import Ok

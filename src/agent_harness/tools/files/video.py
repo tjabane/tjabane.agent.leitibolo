@@ -12,7 +12,7 @@ from google import genai
 from google.genai import types
 
 from agent_harness.agent.tool import Tool, ToolDefinition
-from agent_harness.tools.python_runner import SandboxSession
+from agent_harness.tools.sandbox import BaseSandboxSession
 
 _DEFAULT_MODEL: str = "gemini-3.5-flash"
 _DEFAULT_PROMPT: str = (
@@ -47,7 +47,7 @@ class VideoReaderTool(Tool):
         *,
         model: str = _DEFAULT_MODEL,
         api_key: str | None = None,
-        session: SandboxSession | None = None,
+        session: BaseSandboxSession | None = None,
         timeout: float = 180.0,
         client: genai.Client | None = None,
     ) -> None:
@@ -70,7 +70,7 @@ class VideoReaderTool(Tool):
             raise ValueError("Video analysis timeout must be finite and positive.")
         self._model: str = model.strip()
         self._api_key: str | None = api_key
-        self._session: SandboxSession | None = session
+        self._session: BaseSandboxSession | None = session
         self._timeout: float = timeout
         self._client: genai.Client | None = client
 

@@ -9,8 +9,8 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from agent_harness.agent.agent import Agent
-from agent_harness.agent.policy import AgentPolicy
+from agent_harness.agent import DEFAULT_DELEGATOR_INSTRUCTIONS, Agent
+from agent_harness.agent.loop import compose_loop_instructions
 from agent_harness.llm import ReasoningEffort
 from agent_harness.llm.usage import TokenUsage
 from evals.config import ModelSettings
@@ -32,7 +32,6 @@ from .prompts import (
     B04_PREFIX,
     B09_PREFIX,
     CODE_TODO_PREFIX,
-    DELEGATOR_PREFIX,
     GAIA_PROMPT,
     TODO_PREFIX,
 )
@@ -68,7 +67,7 @@ async def run(args: argparse.Namespace) -> int:
     code_first: bool = b04 or audio or video
     instructions: str = f"{B04_PREFIX}\n\n{GAIA_PROMPT}" if code_first else GAIA_PROMPT
     if delegate:
-        instructions = f"{DELEGATOR_PREFIX}\n\n{GAIA_PROMPT}"
+        instructions = GAIA_PROMPT
         args.tools = ["todo", "delegate_code"]
         if with_vision:
             args.tools.append("media_reader")
@@ -208,8 +207,11 @@ async def run(args: argparse.Namespace) -> int:
         "sandbox": sandbox_backend,
         "max_iterations": args.max_iterations,
         "max_tokens": args.max_tokens,
-        "instructions": AgentPolicy().amend_instructions(
-            instructions, args.max_iterations
+        "instructions": compose_loop_instructions(
+            f"{DEFAULT_DELEGATOR_INSTRUCTIONS}\n\n{instructions}"
+            if delegate
+            else instructions,
+            args.max_iterations,
         ),
         "evaluation_framework": "deepeval",
         "judge_model": args.judge_model,

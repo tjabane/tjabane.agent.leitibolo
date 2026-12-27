@@ -1,7 +1,6 @@
 """Run GAIA tasks through an agent and score the answers."""
 
 import asyncio
-import json
 from collections.abc import Callable, Iterable
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field, replace
@@ -15,10 +14,9 @@ from deepeval.metrics import BaseMetric
 from deepeval.test_case import LLMTestCase
 from deepeval.test_case import ToolCall as EvalToolCall
 
-from agent_harness.agent.agent import Agent, AgentResult
+from agent_harness.agent import Agent, AgentResult
 from agent_harness.agent.messages import ToolCall, ToolResult
 from agent_harness.library.result import Err, Ok
-from agent_harness.tools import DelegateTool, PythonTool, TodoTool
 
 from .gaia import GaiaTask
 from .metrics import AnswerMatchMetric, semantic_correctness
@@ -118,64 +116,18 @@ async def _run_tasks(
 
 
 async def _run_task(task: GaiaTask, agent: Agent) -> EvalResult:
-    """Send the question and local attachment path; keep references for scoring."""
-    tool: object
-    for tool in agent.tools:
-        if isinstance(tool, TodoTool):
-            tool.reset()
-    sandbox_tool: PythonTool | DelegateTool | None = next(
-        (
-            tool
-            for tool in agent.tools
-            if isinstance(tool, (PythonTool, DelegateTool))
-            and tool.session is not None
-            and tool.session.stateful
-        ),
-        None,
-    )
-    if (task.file_name or task.file_path) and sandbox_tool is None:
-        attachment_tools: set[str] = {
-            "file_reader",
-            "media_reader",
-            "audio_transcriber",
-        }
-        if not any(tool.definition.name in attachment_tools for tool in agent.tools):
-            return EvalResult(
-                task, None, None, 0.0, "Attachments require the file_reader tool."
-            )
-
+    """Send the question and optional attachment path; keep references for scoring."""
     started: float = perf_counter()
     try:
-        query: str = task.question
-        if task.file_name or task.file_path:
-            if not task.file_path or not Path(task.file_path).is_file():
-                raise FileNotFoundError(
-                    f"Download the attachment and set file_path to its local path: "
-                    f"{task.file_path or task.file_name}"
-                )
-            if sandbox_tool is not None:
-                remote: str = await asyncio.to_thread(
-                    sandbox_tool.stage_file, Path(task.file_path)
-                )
-                query += f"\n\nAttached file in the Python sandbox: {remote}"
-            else:
-                attachment: str = json.dumps(
-                    {
-                        "file_name": task.file_name,
-                        "file_path": str(Path(task.file_path).resolve()),
-                    },
-                    ensure_ascii=False,
-                )
-                has_file_reader: bool = any(
-                    tool.definition.name == "file_reader" for tool in agent.tools
-                )
-                hint: str = (
-                    "\nUse the file_reader tool to inspect this attachment."
-                    if has_file_reader
-                    else "\nUse the appropriate attachment tool to inspect this file."
-                )
-                query += "\n\nAttached file (local path): " + attachment + hint
-        run: AgentResult = await agent.run(query=query)
+        attachments: tuple[Path, ...] = (
+            (Path(task.file_path or task.file_name),)
+            if (task.file_name or task.file_path)
+            else ()
+        )
+        run: AgentResult = await agent.run(
+            query=task.question,
+            attachments=attachments,
+        )
     except Exception as error:
         return EvalResult(
             task,
@@ -184,15 +136,12 @@ async def _run_task(task: GaiaTask, agent: Agent) -> EvalResult:
             perf_counter() - started,
             f"{type(error).__name__}: {error}",
         )
-    finally:
-        if sandbox_tool is not None:
-            await asyncio.to_thread(sandbox_tool.close)
-    duration = perf_counter() - started
+    duration: float = perf_counter() - started
 
     if isinstance(run.result, Err):
         return EvalResult(task, run, None, duration, run.result.error)
 
-    answer = extract_final_answer(run.result.value)
+    answer: str | None = extract_final_answer(run.result.value)
     return EvalResult(task, run, None, duration, answer=answer)
 
 

@@ -6,13 +6,14 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
 
-from agent_harness.agent.agent import Agent
-from agent_harness.agent.policy import AgentPolicy
+from agent_harness.agent import Agent, DelegatorAgent, ToolLoopAgent
 from agent_harness.agent.tool import Tool
 from agent_harness.llm import HuggingFaceModelClient, OpenAIModelClient
 from agent_harness.llm.usage import TokenUsage
 from agent_harness.tools import (
     AudioTranscriberTool,
+    BaseSandboxSession,
+    BridgePythonTool,
     DelegateTool,
     ExaSearchTool,
     FileReaderTool,
@@ -29,7 +30,6 @@ from agent_harness.tools import (
 )
 from evals.config import ModelSettings
 
-from .bridge import BridgePythonTool
 from .observations import WEB_TOOLS, Audit, EvaluationCache, ObservedTool
 from .prompts import GAIA_PROMPT
 
@@ -167,7 +167,7 @@ async def create_agent(
     if sandbox_backend not in ("e2b", "local"):
         raise ValueError(f"Unknown sandbox backend: {sandbox_backend!r}.")
     tools: list[Tool] = []
-    session: SandboxSession = (
+    session: BaseSandboxSession = (
         LocalSandboxSession(stateful=stateful_python, internet=python_internet)
         if sandbox_backend == "local"
         else SandboxSession(stateful=stateful_python, internet=python_internet)
@@ -237,20 +237,6 @@ async def create_agent(
             max_tokens,
             usage,
         ) as vision_client:
-            if needs_delegate:
-                worker_tools: list[Tool] = [
-                    BridgePythonTool(session, nested)
-                    if nested
-                    else PythonTool(session=session)
-                ]
-                tools.append(
-                    DelegateTool(
-                        client,
-                        worker_tools,
-                        max_iterations=worker_max_iterations,
-                        session=session if stateful_python else None,
-                    )
-                )
             if needs_media_reader:
                 tools.append(
                     ImageReaderTool(
@@ -258,16 +244,36 @@ async def create_agent(
                         session=session if stateful_python else None,
                     )
                 )
-            policy: AgentPolicy = AgentPolicy()
             try:
-                yield Agent(
-                    instructions=instructions,
-                    model_client=client,
-                    tools=tools,
-                    max_iterations=max_iterations,
-                    policy=policy,
-                    empty_response_retries=2,
-                )
+                if needs_delegate:
+                    worker_tools: list[Tool] = [
+                        BridgePythonTool(session, nested)
+                        if nested
+                        else PythonTool(session=session)
+                    ]
+                    extra_tools: list[Tool] = [
+                        tool
+                        for tool in tools
+                        if not isinstance(tool, (TodoTool, DelegateTool))
+                    ]
+                    yield DelegatorAgent(
+                        model_client=client,
+                        session=session,
+                        worker_tools=worker_tools,
+                        extra_tools=extra_tools,
+                        instructions=instructions,
+                        max_iterations=max_iterations,
+                        worker_max_iterations=worker_max_iterations,
+                        empty_response_retries=2,
+                    )
+                else:
+                    yield ToolLoopAgent(
+                        instructions=instructions,
+                        model_client=client,
+                        tools=tools,
+                        max_iterations=max_iterations,
+                        empty_response_retries=2,
+                    )
             finally:
                 if session.stateful:
                     await asyncio.to_thread(session.close)

@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 from time import monotonic
 
-from agent_harness.agent.agent import Agent, AgentResult
+from agent_harness.agent import Agent, AgentResult
 from agent_harness.agent.context import Event
 from agent_harness.agent.messages import Message, ToolCall, ToolResult
 from agent_harness.library.result import Err, Ok
