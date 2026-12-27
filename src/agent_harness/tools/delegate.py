@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 from agent_harness.core.context import ACTIVE_CALL, Context, Event
 from agent_harness.library.result import Err
 from agent_harness.tools.base import Tool, ToolDefinition
-from agent_harness.tools.sandbox import BaseSandboxSession
+from agent_harness.tools.sandbox import SandboxSession
 
 if TYPE_CHECKING:
     from agent_harness.agent.base import AgentResult
@@ -21,7 +21,7 @@ class DelegateTool(Tool):
     Follows CodeDelegator's Ephemeral-Persistent State Separation (EPSS): the
     worker agent gets a fresh context per call (shielding the parent Delegator
     from debugging noise and raw tool outputs), while optionally sharing a
-    persistent ``BaseSandboxSession``. Worker events are copied to the parent
+    persistent ``SandboxSession``. Worker events are copied to the parent
     context with ``parent_call_id`` so traces remain inspectable without
     entering the parent's model requests.
     """
@@ -33,7 +33,7 @@ class DelegateTool(Tool):
         *,
         instructions: str | None = None,
         max_iterations: int = 8,
-        session: BaseSandboxSession | None = None,
+        session: SandboxSession | None = None,
         name: str = "delegate_code",
         description: str | None = None,
     ) -> None:
@@ -68,7 +68,7 @@ class DelegateTool(Tool):
         self._tools: list[Tool] = list(tools)
         self._instructions: str | None = instructions
         self._max_iterations: int = max_iterations
-        self.session: BaseSandboxSession | None = session
+        self.session: SandboxSession | None = session
         self._name: str = name.strip()
         self._description: str = description or (
             "Delegate a self-contained coding, web research, file-parsing, or "

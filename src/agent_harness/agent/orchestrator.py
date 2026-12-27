@@ -9,9 +9,9 @@ from agent_harness.llm import ModelClient
 from agent_harness.tools.base import Tool
 from agent_harness.tools.delegate import DelegateTool
 from agent_harness.tools.sandbox import (
-    BaseSandboxSession,
     LocalSandboxSession,
     PythonTool,
+    SandboxSession,
 )
 from agent_harness.tools.todo import TodoTool
 
@@ -45,7 +45,7 @@ class OrchestratorAgent(ReActAgent):
         self,
         model_client: ModelClient,
         *,
-        session: BaseSandboxSession | None = None,
+        session: SandboxSession | None = None,
         subagent_tools: Sequence[Tool] | None = None,
         extra_tools: Sequence[Tool] = (),
         instructions: str = "",
@@ -76,14 +76,14 @@ class OrchestratorAgent(ReActAgent):
             ValueError: If ``session`` is not stateful or if ``extra_tools``
                 duplicates built-in ``todo`` or ``delegate_code`` tools.
         """
-        resolved_session: BaseSandboxSession = (
+        resolved_session: SandboxSession = (
             session
             if session is not None
             else LocalSandboxSession(stateful=True, internet=True)
         )
         if not resolved_session.stateful:
             raise ValueError("OrchestratorAgent requires a stateful sandbox session.")
-        self.session: BaseSandboxSession = resolved_session
+        self.session: SandboxSession = resolved_session
 
         self._todo_tool: TodoTool = TodoTool()
         resolved_subagent_tools: list[Tool] = (

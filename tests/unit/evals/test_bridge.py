@@ -15,7 +15,7 @@ from agent_harness.agent import ReActAgent as Agent
 from agent_harness.core.messages import ModelMessage, ToolCall
 from agent_harness.library.result import Ok
 from agent_harness.llm import ModelRequest, ModelResponse, StopReason
-from agent_harness.tools import SandboxSession
+from agent_harness.tools import E2BSandboxSession
 from agent_harness.tools.base import Tool
 
 
@@ -28,7 +28,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
             RuntimeError("secret-token"),
         ]
         tool: BridgePythonTool = BridgePythonTool(
-            SandboxSession(stateful=True), {"web_search": search}
+            E2BSandboxSession(stateful=True), {"web_search": search}
         )
 
         def run_code(
@@ -62,7 +62,8 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch.dict(os.environ, {"E2B_API_KEY": "secret-token"}),
             patch(
-                "agent_harness.tools.sandbox.e2b.Sandbox.create", return_value=sandbox
+                "agent_harness.tools.sandbox.backends.e2b.Sandbox.create",
+                return_value=sandbox,
             ),
         ):
             result: AgentResult = await Agent("test", client, [tool]).run("test")

@@ -11,7 +11,7 @@ from urllib.parse import ParseResult, urlparse
 from PIL import Image, ImageOps
 
 from agent_harness.tools.base import Tool, ToolDefinition
-from agent_harness.tools.sandbox import BaseSandboxSession
+from agent_harness.tools.sandbox import SandboxSession
 
 from .media_provider import MediaInput, MediaKind, MediaProvider, read_file_bytes
 
@@ -68,7 +68,7 @@ class MediaTool(Tool):
         self,
         provider: MediaProvider,
         *,
-        session: BaseSandboxSession | None = None,
+        session: SandboxSession | None = None,
     ) -> None:
         """Bind the tool to a multimodal provider and optional sandbox session.
 
@@ -78,7 +78,7 @@ class MediaTool(Tool):
             session: Optional stateful sandbox session for reading sandbox files.
         """
         self._provider: MediaProvider = provider
-        self._session: BaseSandboxSession | None = session
+        self._session: SandboxSession | None = session
 
     @property
     def definition(self) -> ToolDefinition:

@@ -1,18 +1,15 @@
-"""Sandbox sessions and code/shell execution tools."""
+"""Sandbox session contract, backends, and Python execution tools."""
 
-from .base import BaseSandboxSession, SandboxTool
-from .e2b import SandboxSession
-from .local import LocalSandbox, LocalSandboxSession
-from .python import BridgePythonTool, PythonTool
-from .shell import ShellTool
+from .backends import E2BSandboxSession, LocalSandboxSession
+from .python_tool import BridgePythonTool, PythonTool
+from .sandbox_session import CodeError, CodeResult, SandboxSession
 
 __all__: list[str] = [
-    "BaseSandboxSession",
     "BridgePythonTool",
-    "LocalSandbox",
+    "CodeError",
+    "CodeResult",
+    "E2BSandboxSession",
     "LocalSandboxSession",
     "PythonTool",
     "SandboxSession",
-    "SandboxTool",
-    "ShellTool",
 ]

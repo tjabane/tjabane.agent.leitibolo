@@ -21,7 +21,7 @@ def save_trace(
     duration: float,
     root: Path = Path(".runs/play"),
     *,
-    tools: tuple[str, ...] = ("run_python", "run_shell"),
+    tools: tuple[str, ...] = ("run_python",),
 ) -> Path:
     """Write the viewer, its input data and each Python or Bash snippet.
 

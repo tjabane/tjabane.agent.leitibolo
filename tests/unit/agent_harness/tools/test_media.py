@@ -3,8 +3,7 @@
 import asyncio
 import os
 import unittest
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import Callable
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -18,12 +17,13 @@ from agent_harness.core.messages import ToolCall, ToolResult
 from agent_harness.library.result import Ok, Result
 from agent_harness.llm import ModelClient, ModelRequest, ModelResponse
 from agent_harness.tools import (
-    BaseSandboxSession,
+    CodeResult,
     GeminiMediaProvider,
     MediaInput,
     MediaKind,
     MediaTool,
     OpenAIMediaProvider,
+    SandboxSession,
 )
 
 
@@ -32,27 +32,27 @@ class _DummyModelClient(ModelClient):
         raise NotImplementedError
 
 
-class _FakeSandboxFiles:
-    def __init__(self, files: dict[str, bytes]) -> None:
-        self._files: dict[str, bytes] = files
-
-    def read(self, path: str, format: str = "bytes") -> bytes:
-        if path not in self._files:
-            raise RuntimeError(f"No such file: {path}")
-        return self._files[path]
-
-
-class _FakeSandboxSession(BaseSandboxSession):
+class _FakeSandboxSession(SandboxSession):
     def __init__(self, files: dict[str, bytes], *, stateful: bool = True) -> None:
         super().__init__(stateful=stateful)
-        self._sandbox_files: _FakeSandboxFiles = _FakeSandboxFiles(files)
+        self._files: dict[str, bytes] = dict(files)
 
-    @contextmanager
-    def acquire(self) -> Iterator[Any]:
-        class _Sandbox:
-            files: _FakeSandboxFiles = self._sandbox_files
+    def run_python(
+        self,
+        code: str,
+        *,
+        timeout: float = 20.0,
+        on_stdout: Callable[[str], None] | None = None,
+    ) -> CodeResult:
+        return CodeResult()
 
-        yield _Sandbox()
+    def read_file(self, path: str) -> bytes:
+        if path not in self._files:
+            raise FileNotFoundError(f"File not found: {path}")
+        return self._files[path]
+
+    def write_file(self, path: str, data: bytes | str) -> None:
+        self._files[path] = data if isinstance(data, bytes) else data.encode("utf-8")
 
     def stage_file(self, path: Path) -> str:
         return f"/home/user/{path.name}"

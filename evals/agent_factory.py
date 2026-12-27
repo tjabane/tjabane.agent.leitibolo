@@ -10,16 +10,15 @@ from agent_harness.agent import Agent, OrchestratorAgent, ReActAgent
 from agent_harness.llm import HuggingFaceModelClient, OpenAIModelClient
 from agent_harness.llm.usage import TokenUsage
 from agent_harness.tools import (
-    BaseSandboxSession,
     BridgePythonTool,
     DelegateTool,
+    E2BSandboxSession,
     GeminiMediaProvider,
     LocalSandboxSession,
     MediaProvider,
     MediaTool,
     PythonTool,
     SandboxSession,
-    ShellTool,
     TodoTool,
     WebSearchTool,
 )
@@ -117,7 +116,6 @@ async def create_agent(
 
     tool_types: dict[str, type[Tool]] = {
         "run_python": PythonTool,
-        "run_shell": ShellTool,
         "web_search": WebSearchTool,
         "media_reader": MediaTool,
         "delegate_code": DelegateTool,
@@ -133,10 +131,10 @@ async def create_agent(
     if sandbox_backend not in ("e2b", "local"):
         raise ValueError(f"Unknown sandbox backend: {sandbox_backend!r}.")
     tools: list[Tool] = []
-    session: BaseSandboxSession = (
+    session: SandboxSession = (
         LocalSandboxSession(stateful=stateful_python, internet=python_internet)
         if sandbox_backend == "local"
-        else SandboxSession(stateful=stateful_python, internet=python_internet)
+        else E2BSandboxSession(stateful=stateful_python, internet=python_internet)
     )
     if bridge and (names != ["run_python"] or not stateful_python):
         raise ValueError("The bridge requires persistent run_python alone.")
@@ -159,8 +157,6 @@ async def create_agent(
         for name in names:
             if name == "run_python":
                 tools.append(PythonTool(session=session))
-            elif name == "run_shell":
-                tools.append(ShellTool(session=session))
             elif name == "media_reader":
                 resolved_provider: MediaProvider = (
                     media_provider

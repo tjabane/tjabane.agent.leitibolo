@@ -823,7 +823,7 @@ class DelegatorAndWorkerAgentTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(result.result, Ok("FINAL ANSWER: 42"))
         # Sandbox should be closed after OrchestratorAgent.run finishes.
-        self.assertIsNone(session._local_sandbox)
+        self.assertIsNone(session._worker)
 
     async def test_code_worker_agent_preserves_shared_sandbox_on_exit(self) -> None:
         model: AsyncMock = AsyncMock(spec=ModelClient)
@@ -831,9 +831,8 @@ class DelegatorAndWorkerAgentTests(unittest.IsolatedAsyncioTestCase):
             ModelResponse(StopReason.COMPLETED, [ModelMessage("done")])
         )
         session: LocalSandboxSession = LocalSandboxSession(stateful=True)
-        with session.acquire():
-            pass
-        self.assertIsNotNone(session._local_sandbox)
+        session.run_python("x = 1")
+        self.assertIsNotNone(session._worker)
         try:
             worker: SubAgent = SubAgent(
                 model_client=model,
@@ -841,7 +840,7 @@ class DelegatorAndWorkerAgentTests(unittest.IsolatedAsyncioTestCase):
             )
             result: AgentResult = await worker.run("Quick check")
             self.assertEqual(result.result, Ok("done"))
-            self.assertIsNotNone(session._local_sandbox)
+            self.assertIsNotNone(session._worker)
         finally:
             session.close()
 

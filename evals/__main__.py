@@ -490,7 +490,6 @@ def main() -> None:
         nargs="*",
         choices=(
             "run_python",
-            "run_shell",
             "web_search",
             "media_reader",
             "delegate_code",

@@ -11,21 +11,23 @@ from .media import (
     OpenAIMediaProvider,
 )
 from .sandbox import (
-    BaseSandboxSession,
     BridgePythonTool,
+    CodeError,
+    CodeResult,
+    E2BSandboxSession,
     LocalSandboxSession,
     PythonTool,
     SandboxSession,
-    SandboxTool,
-    ShellTool,
 )
 from .todo import TodoItem, TodoTool
 from .web import WebSearchCache, WebSearchTool
 
 __all__: list[str] = [
-    "BaseSandboxSession",
     "BridgePythonTool",
+    "CodeError",
+    "CodeResult",
     "DelegateTool",
+    "E2BSandboxSession",
     "GeminiMediaProvider",
     "LocalSandboxSession",
     "MediaInput",
@@ -35,8 +37,6 @@ __all__: list[str] = [
     "OpenAIMediaProvider",
     "PythonTool",
     "SandboxSession",
-    "SandboxTool",
-    "ShellTool",
     "TodoItem",
     "TodoTool",
     "Tool",

@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 
-from agent_harness.tools.sandbox import BaseSandboxSession
+from agent_harness.tools.sandbox import SandboxSession
 
 
 class MediaKind(StrEnum):
@@ -60,7 +60,7 @@ class MediaProvider(ABC):
 
 def read_file_bytes(
     file_path: str,
-    session: BaseSandboxSession | None = None,
+    session: SandboxSession | None = None,
 ) -> bytes:
     """Load raw file bytes from the local filesystem or a stateful sandbox.
 
@@ -79,21 +79,7 @@ def read_file_bytes(
     if local_path.is_file():
         return local_path.read_bytes()
     if session is not None and session.stateful:
-        try:
-            with session.acquire() as sandbox:
-                data: bytes | bytearray = sandbox.files.read(file_path, format="bytes")
-                return bytes(data)
-        except FileNotFoundError:
-            raise
-        except Exception as error:
-            message: str = str(error).lower()
-            if (
-                "not found" in message
-                or "no such file" in message
-                or "does not exist" in message
-            ):
-                raise FileNotFoundError(f"File not found: {file_path}") from error
-            raise
+        return session.read_file(file_path)
     raise FileNotFoundError(f"File not found: {file_path}")
 
 

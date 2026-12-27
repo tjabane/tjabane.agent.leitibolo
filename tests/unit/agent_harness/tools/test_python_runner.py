@@ -1,16 +1,14 @@
-"""Offline checks for the E2B Python tool."""
+"""Offline checks for E2BSandboxSession and PythonTool."""
 
 import os
 import unittest
 from unittest.mock import MagicMock, Mock, patch
 
-from e2b import CommandExitException
-
-from agent_harness.tools import PythonTool, SandboxSession, ShellTool
+from agent_harness.tools import E2BSandboxSession, PythonTool
 
 
 @patch.dict(os.environ, {"E2B_API_KEY": "test"})
-@patch("agent_harness.tools.sandbox.e2b.Sandbox.create")
+@patch("agent_harness.tools.sandbox.backends.e2b.Sandbox.create")
 class PythonToolTests(unittest.TestCase):
     def test_output_and_cleanup(self, create: MagicMock) -> None:
         sandbox: MagicMock = create.return_value.__enter__.return_value
@@ -19,42 +17,46 @@ class PythonToolTests(unittest.TestCase):
             results=[Mock(text="42")],
             error=None,
         )
+        tool: PythonTool = PythonTool(session=E2BSandboxSession())
         self.assertEqual(
-            PythonTool().execute("print('hello')\n6*7"), "hello\nstderr: warning\n42"
+            tool.execute("print('hello')\n6*7"), "hello\nstderr: warning\n42"
         )
         create.assert_called_once_with(timeout=60, allow_internet_access=False)
         create.return_value.__exit__.assert_called_once()
 
     def test_preserves_error_after_long_output(self, create: MagicMock) -> None:
         sandbox: MagicMock = create.return_value.__enter__.return_value
-        error: Mock = Mock(value="division by zero")
+        error: Mock = Mock(value="division by zero", traceback="")
         error.name = "ZeroDivisionError"
         sandbox.run_code.return_value = Mock(
             logs=Mock(stdout=["x" * 10000], stderr=[]), results=[], error=error
         )
-        output: str = PythonTool().execute("print('x' * 10000)\n1/0")
+        tool: PythonTool = PythonTool(session=E2BSandboxSession())
+        output: str = tool.execute("print('x' * 10000)\n1/0")
         self.assertIn("[output truncated]", output)
         self.assertTrue(output.endswith("ZeroDivisionError: division by zero"))
 
     def test_invalid_input(self, create: MagicMock) -> None:
+        tool: PythonTool = PythonTool(session=E2BSandboxSession())
         with self.assertRaises(ValueError):
-            PythonTool().execute(" ")
+            tool.execute(" ")
         with (
             patch.dict(os.environ, clear=True),
             self.assertRaisesRegex(ValueError, "E2B_API_KEY"),
         ):
-            PythonTool().execute("42")
+            tool.execute("42")
         create.assert_not_called()
 
     def test_cleanup_on_timeout(self, create: MagicMock) -> None:
         sandbox: MagicMock = create.return_value.__enter__.return_value
         sandbox.run_code.side_effect = TimeoutError
+        tool: PythonTool = PythonTool(session=E2BSandboxSession())
         with self.assertRaises(TimeoutError):
-            PythonTool().execute("while True: pass")
+            tool.execute("while True: pass")
         create.return_value.__exit__.assert_called_once()
 
     def test_stateful_reuse_and_reset(self, create: MagicMock) -> None:
-        runner: PythonTool = PythonTool(stateful=True)
+        runner: PythonTool = PythonTool(session=E2BSandboxSession(stateful=True))
         first: MagicMock = MagicMock()
         second: MagicMock = MagicMock()
         create.side_effect = [first, second]
@@ -75,35 +77,3 @@ class PythonToolTests(unittest.TestCase):
         second.run_code.assert_called_once_with("print('new session')", timeout=20)
         runner.close()
         second.kill.assert_called_once()
-
-    def test_shared_shell_and_python(self, create: MagicMock) -> None:
-        session: SandboxSession = SandboxSession(stateful=True, internet=True)
-        shell: ShellTool = ShellTool(session=session)
-        python: PythonTool = PythonTool(session=session)
-        sandbox: MagicMock = create.return_value
-        sandbox.commands.run.return_value = Mock(exit_code=0, stdout="ok\n", stderr="")
-        sandbox.run_code.return_value = Mock(
-            logs=Mock(stdout=[], stderr=[]), results=[], error=None
-        )
-        self.assertEqual(shell.execute("echo ok"), "Exit code: 0\nok")
-        sandbox.commands.run.assert_called_once_with("bash -c 'echo ok'", timeout=20)
-        python.execute("x = 42")
-        sandbox.run_code.assert_called_once_with("x = 42", timeout=20)
-        create.assert_called_once_with(timeout=300, allow_internet_access=True)
-        session.close()
-        sandbox.kill.assert_called_once()
-
-    def test_shell_errors(self, create: MagicMock) -> None:
-        shell: ShellTool = ShellTool()
-        with self.assertRaises(ValueError):
-            shell.execute(" ")
-        create.assert_not_called()
-        sandbox: MagicMock = create.return_value.__enter__.return_value
-        sandbox.commands.run.side_effect = CommandExitException(
-            stderr="oops", stdout="x" * 9000, exit_code=3, error=None
-        )
-        output: str = shell.execute("exit 3")
-        self.assertTrue(output.startswith("Exit code: 3"))
-        self.assertIn("[output truncated]", output)
-        self.assertTrue(output.endswith("stderr: oops"))
-        create.return_value.__exit__.assert_called_once()
