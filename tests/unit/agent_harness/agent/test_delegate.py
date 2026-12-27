@@ -3,7 +3,8 @@
 import unittest
 from typing import Any
 
-from agent_harness.agent import AgentResult
+from agent_harness.agent import AgentResult, DelegateTool
+from agent_harness.agent import DelegateTool
 from agent_harness.agent import ReActAgent as Agent
 from agent_harness.core.context import Event
 from agent_harness.core.messages import (
@@ -14,7 +15,6 @@ from agent_harness.core.messages import (
 )
 from agent_harness.library.result import Err, Ok, Result
 from agent_harness.llm import ModelClient, ModelRequest, ModelResponse, StopReason
-from agent_harness.tools import DelegateTool
 from agent_harness.tools.base import Tool, ToolDefinition
 
 

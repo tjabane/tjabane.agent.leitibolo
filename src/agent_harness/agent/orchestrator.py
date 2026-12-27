@@ -4,16 +4,16 @@ import asyncio
 from collections.abc import Sequence
 from pathlib import Path
 
+from agent_harness.agent.delegate import DelegateTool
 from agent_harness.agent.react import ReActAgent
 from agent_harness.llm import ModelClient
 from agent_harness.tools.base import Tool
-from agent_harness.tools.delegate import DelegateTool
+from agent_harness.tools.planning import TodoTool
 from agent_harness.tools.sandbox import (
     LocalSandboxSession,
     PythonTool,
     SandboxSession,
 )
-from agent_harness.tools.todo import TodoTool
 
 DEFAULT_ORCHESTRATOR_INSTRUCTIONS: str = (
     "You are the Persistent Delegator. Plan with `todo` and delegate all web "
@@ -26,8 +26,8 @@ DEFAULT_ORCHESTRATOR_INSTRUCTIONS: str = (
     "verification step, call `delegate_code` with a self-contained `goal` "
     "(stating exact outputs/checks needed) and any relevant `context` (file "
     "paths, URLs, or persisted sandbox variable names). The ephemeral subagent "
-    "runs Python with built-in `web_search` and `web_browse` against a shared "
-    "persistent sandbox and returns only concise verified results.\n"
+    "runs Python with built-in `web_search` against a shared persistent "
+    "sandbox and returns only concise verified results.\n"
     "3. Recover & Verify: If a delegated sub-task reports a failure or "
     "incomplete evidence, refine the specification and re-delegate. Use any "
     "multimodal tools directly for images, audio, or video when needed.\n"

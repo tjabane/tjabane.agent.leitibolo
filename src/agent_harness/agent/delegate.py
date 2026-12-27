@@ -3,16 +3,15 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
+from agent_harness.agent.base import AgentResult
+from agent_harness.agent.subagent import DEFAULT_SUBAGENT_INSTRUCTIONS, SubAgent
 from agent_harness.core.context import ACTIVE_CALL, Context, Event
 from agent_harness.library.result import Err
+from agent_harness.llm import ModelClient
 from agent_harness.tools.base import Tool, ToolDefinition
 from agent_harness.tools.sandbox import SandboxSession
-
-if TYPE_CHECKING:
-    from agent_harness.agent.base import AgentResult
-    from agent_harness.llm.clients.model_client import ModelClient
 
 
 class DelegateTool(Tool):
@@ -165,11 +164,6 @@ class DelegateTool(Tool):
             if not isinstance(context_arg, str) or not context_arg.strip():
                 raise ValueError("Context must be nonempty text when provided.")
             query = f"{query}\n\nContext:\n{context_arg.strip()}"
-
-        from agent_harness.agent.subagent import (
-            DEFAULT_SUBAGENT_INSTRUCTIONS,
-            SubAgent,
-        )
 
         parent_active: tuple[Context, str] | None = ACTIVE_CALL.get()
         subagent: SubAgent = SubAgent(

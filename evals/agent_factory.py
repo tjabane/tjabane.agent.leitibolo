@@ -6,12 +6,11 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
 
-from agent_harness.agent import Agent, OrchestratorAgent, ReActAgent
+from agent_harness.agent import Agent, DelegateTool, OrchestratorAgent, ReActAgent
 from agent_harness.llm import HuggingFaceModelClient, OpenAIModelClient
 from agent_harness.llm.usage import TokenUsage
 from agent_harness.tools import (
     BridgePythonTool,
-    DelegateTool,
     E2BSandboxSession,
     GeminiMediaProvider,
     LocalSandboxSession,
