@@ -76,7 +76,7 @@ async def run(args: argparse.Namespace) -> int:
     instructions: str = f"{B04_PREFIX}\n\n{GAIA_PROMPT}" if code_first else GAIA_PROMPT
     if delegate:
         instructions = GAIA_PROMPT
-        args.tools = ["todo", "delegate_code"]
+        args.tools = ["todo", "think", "delegate_code"]
         if with_media or audio or video:
             args.tools.append("media_reader")
     elif b09:
@@ -493,6 +493,7 @@ def main() -> None:
             "web_search",
             "media_reader",
             "delegate_code",
+            "think",
             "todo",
         ),
         default=None,

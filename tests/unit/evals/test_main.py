@@ -624,7 +624,7 @@ class EvalsCliTests(unittest.TestCase):
             request: ModelRequest = client.generate.await_args.args[0]
             self.assertEqual(
                 [t.name for t in request.tools],
-                ["todo", "delegate_code"],
+                ["todo", "think", "delegate_code"],
             )
             self.assertTrue(request.instructions.startswith(DELEGATOR_PREFIX))
             report_path: Path = next(Path(directory).glob("*/results.json"))

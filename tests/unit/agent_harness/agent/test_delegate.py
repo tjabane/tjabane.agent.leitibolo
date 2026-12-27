@@ -4,7 +4,6 @@ import unittest
 from typing import Any
 
 from agent_harness.agent import AgentResult, DelegateTool
-from agent_harness.agent import DelegateTool
 from agent_harness.agent import ReActAgent as Agent
 from agent_harness.core.context import Event
 from agent_harness.core.messages import (

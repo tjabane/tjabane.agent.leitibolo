@@ -18,6 +18,7 @@ from agent_harness.tools import (
     MediaTool,
     PythonTool,
     SandboxSession,
+    ThinkTool,
     TodoTool,
     WebSearchTool,
 )
@@ -118,6 +119,7 @@ async def create_agent(
         "web_search": WebSearchTool,
         "media_reader": MediaTool,
         "delegate_code": DelegateTool,
+        "think": ThinkTool,
         "todo": TodoTool,
     }
     names: list[str] = list(dict.fromkeys(tool_names))
@@ -198,7 +200,7 @@ async def create_agent(
                 extra_tools: list[Tool] = [
                     tool
                     for tool in tools
-                    if not isinstance(tool, (TodoTool, DelegateTool))
+                    if not isinstance(tool, (TodoTool, ThinkTool, DelegateTool))
                 ]
                 yield OrchestratorAgent(
                     model_client=client,

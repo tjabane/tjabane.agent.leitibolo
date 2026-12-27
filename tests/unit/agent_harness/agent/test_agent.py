@@ -814,7 +814,7 @@ class DelegatorAndWorkerAgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsInstance(agent, Agent)
         self.assertEqual(
             [tool.definition.name for tool in agent.tools],
-            ["todo", "delegate_code"],
+            ["todo", "think", "delegate_code"],
         )
         self.assertIn("Persistent Delegator", agent.instructions)
         self.assertIn("Return FINAL ANSWER.", agent.instructions)

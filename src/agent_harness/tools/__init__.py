@@ -9,7 +9,7 @@ from .media import (
     MediaTool,
     OpenAIMediaProvider,
 )
-from .planning import TodoItem, TodoTool
+from .planning import ThinkTool, TodoItem, TodoTool
 from .sandbox import (
     BridgePythonTool,
     CodeError,
@@ -35,6 +35,7 @@ __all__: list[str] = [
     "OpenAIMediaProvider",
     "PythonTool",
     "SandboxSession",
+    "ThinkTool",
     "TodoItem",
     "TodoTool",
     "Tool",
