@@ -483,13 +483,11 @@ def main() -> None:
         "--tools",
         nargs="*",
         choices=(
-            "math",
             "run_python",
             "run_shell",
             "web_search",
             "exa_search",
             "web_browse",
-            "file_reader",
             "media_reader",
             "audio_transcriber",
             "video_reader",
@@ -541,9 +539,9 @@ def main() -> None:
         elif args.video:
             args.tools = ["web_search", "run_python", "todo", "video_reader"]
         else:
-            args.tools = ["math", "web_search"]
+            args.tools = ["web_search", "run_python"]
             if args.non_visual or args.spreadsheets or args.web_visual or args.images:
-                args.tools.extend(["web_browse", "file_reader"])
+                args.tools.append("web_browse")
             if args.images:
                 args.tools.append("media_reader")
     try:

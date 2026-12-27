@@ -6,12 +6,10 @@ from .delegate import DelegateTool
 from .exa_search import ExaSearchTool
 from .files import (
     AudioTranscriberTool,
-    FileReaderTool,
     ImageReaderTool,
     VideoReaderTool,
 )
 from .local_sandbox import LocalSandboxSession
-from .math import MathTool
 from .python_runner import PythonTool, SandboxSession, ShellTool
 from .sandbox import BaseSandboxSession
 from .todo import TodoItem, TodoTool
@@ -25,10 +23,8 @@ __all__: list[str] = [
     "BridgePythonTool",
     "DelegateTool",
     "ExaSearchTool",
-    "FileReaderTool",
-    "LocalSandboxSession",
-    "MathTool",
     "ImageReaderTool",
+    "LocalSandboxSession",
     "PythonTool",
     "SandboxSession",
     "ShellTool",

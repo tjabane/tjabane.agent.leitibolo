@@ -15,10 +15,8 @@ from agent_harness.tools import (
     BridgePythonTool,
     DelegateTool,
     ExaSearchTool,
-    FileReaderTool,
     ImageReaderTool,
     LocalSandboxSession,
-    MathTool,
     PythonTool,
     SandboxSession,
     ShellTool,
@@ -100,7 +98,7 @@ async def create_agent(
     settings: ModelSettings,
     *,
     instructions: str = GAIA_PROMPT,
-    tool_names: Iterable[str] = ("math", "web_search"),
+    tool_names: Iterable[str] = ("web_search", "run_python"),
     stateful_python: bool = False,
     bridge: bool = False,
     delegate: bool = False,
@@ -144,13 +142,11 @@ async def create_agent(
         raise ValueError("max_tokens must be a positive integer.")
 
     tool_types: dict[str, type[Tool]] = {
-        "math": MathTool,
         "run_python": PythonTool,
         "run_shell": ShellTool,
         "web_search": WebSearchTool,
         "exa_search": ExaSearchTool,
         "web_browse": WebBrowseTool,
-        "file_reader": FileReaderTool,
         "media_reader": ImageReaderTool,
         "audio_transcriber": AudioTranscriberTool,
         "video_reader": VideoReaderTool,

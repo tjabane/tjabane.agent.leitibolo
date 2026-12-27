@@ -144,7 +144,7 @@ class AgentFactoryTests(unittest.IsolatedAsyncioTestCase):
                 async with create_agent(
                     settings,
                     instructions="Custom instructions.",
-                    tool_names=["math", "math"],
+                    tool_names=["todo", "todo"],
                     max_iterations=4,
                     max_tokens=512,
                 ) as agent:
@@ -154,7 +154,7 @@ class AgentFactoryTests(unittest.IsolatedAsyncioTestCase):
                     )
                     self.assertEqual(agent.max_iterations, 4)
                     self.assertEqual(
-                        [tool.definition.name for tool in agent.tools], ["math"]
+                        [tool.definition.name for tool in agent.tools], ["todo"]
                     )
                     raise RuntimeError("evaluation failed")
         constructor.assert_called_once_with(

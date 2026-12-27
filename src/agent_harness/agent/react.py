@@ -17,7 +17,7 @@ from agent_harness.llm.types import ModelResponse
 from agent_harness.tools.base import Tool
 
 _ATTACHMENT_READER_TOOLS: frozenset[str] = frozenset(
-    {"file_reader", "media_reader", "audio_transcriber", "video_reader"}
+    {"media_reader", "audio_transcriber", "video_reader"}
 )
 
 
@@ -209,7 +209,9 @@ class ReActAgent(Agent):
                 tool.definition.name in _ATTACHMENT_READER_TOOLS for tool in self.tools
             )
             if not has_reader:
-                raise RuntimeError("Attachments require the file_reader tool.")
+                raise RuntimeError(
+                    "Attachments require a stateful sandbox or media reader tool."
+                )
 
         prepared: str = query
         path: Path
@@ -230,13 +232,8 @@ class ReActAgent(Agent):
                     },
                     ensure_ascii=False,
                 )
-                has_file_reader: bool = any(
-                    tool.definition.name == "file_reader" for tool in self.tools
-                )
                 hint: str = (
-                    "\nUse the file_reader tool to inspect this attachment."
-                    if has_file_reader
-                    else "\nUse the appropriate attachment tool to inspect this file."
+                    "\nUse the appropriate attachment tool to inspect this file."
                 )
                 prepared += "\n\nAttached file (local path): " + attachment_meta + hint
         return prepared
