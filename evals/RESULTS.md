@@ -376,3 +376,53 @@ and [B09 report](../.runs/b09/20261223T171118682872Z-cc0dd697ecab4ca6b45da823092
 are local. The B09 directory includes traces, viewer, comparison.csv and
 generated Python. Reproduce on the B09 changes to `1c19a1a` with
 `uv run --env-file .env python -X utf8 -m evals --b09 --model google/gemma-4-31B-it --reasoning-effort high --max-tokens 8192 --max-iterations 15 --concurrency 5 --output-dir .runs/b09`.
+
+
+## 2026-12-27 — Full Level 1 (53 tasks) after tools cleanup on LocalSandboxSession
+
+Evaluated all **53 GAIA Level 1 validation tasks** (including all file,
+spreadsheet, image, audio, and video tasks) on `refactor/tools-cleanup`
+at revision `fd59975`, using `google/gemma-4-31B-it` (`provider: auto`),
+`LocalSandboxSession` (stateful, internet-enabled), `CODE_TODO_PREFIX` +
+`GAIA_PROMPT`, `max_iterations=15`, `max_tokens=8192`, `concurrency=5`,
+and `controlled` web auditing.
+
+Tools exposed: `web_search`, `run_python`, `todo`, `think`, and unified
+`media_reader` (`GeminiMediaProvider`). Redundant tools (`FileReaderTool`,
+`MathTool`, `WebBrowseTool`, `ExaSearchTool`, `ShellTool`) were removed.
+
+**Score:** **38 / 53 (71.70%)** overall (**38 / 48 = 79.17%** excluding
+the 5 HF client/provider errors). No grading errors, unscored tasks, or
+sandbox/media tool failures were recorded.
+
+| Measure | Value |
+| --- | ---: |
+| Correct / total | 38 / 53 (71.70%) |
+| Wrong answers | 10 |
+| Runtime errors (HF client / model JSON) | 5 |
+| Video tasks (Q5, Q27, Q34) | 3 / 3 |
+| Audio tasks (Q31, Q45) | 2 / 2 |
+| Static image tasks (Q17, Q22) | 1 / 2 |
+| File & spreadsheet tasks (Q8, Q10, Q23, Q25, Q28, Q35, Q52) | 6 / 7 |
+| Model responses | 447 |
+| Tavily calls (hits / misses) | 112 (36 / 76) |
+| Sources blocked | 26 |
+| Input tokens | 2,373,325 |
+| Output tokens | 129,537 |
+| Reported reasoning tokens | 0 |
+| Approximate wall seconds | 459 |
+
+Failure breakdown:
+- **Runtime errors (5):** Q06, Q32, Q33, and Q50 returned empty
+  completions (`Completed response contained no model answer.`); Q07
+  failed with `JSONDecodeError` on malformed model tool-call arguments.
+- **Final-turn raw tool-call leaks (2):** Q28 (`call:think{...}`) and
+  Q39 (`call:web_search{...}`) emitted text tool calls on the final turn
+  (`tool_choice="none"`).
+- **Wrong answers (8):** Q03 (`100` vs `3`), Q14 (`Vietnam` vs
+  `Guatemala`), Q17 (`Ne2+` vs `Rd5`), Q29 (`Not mentioned` vs
+  `Louvrier`), Q37 (`12000` vs `16000`), Q40 (`Honolulu, Quincy` vs
+  `Braintree, Honolulu`), Q42 (wrong book title), and Q51 (`Yamasaki,
+  Uehara` vs `Yoshida, Uehara`).
+
+Local artifacts: [results.json](../.runs/l1-all-local/20261227T162355401093Z-26f6ab7cd57942be824fcfa6added44e/results.json) and [traces.json](../.runs/l1-all-local/20261227T162355401093Z-26f6ab7cd57942be824fcfa6added44e/traces.json).
