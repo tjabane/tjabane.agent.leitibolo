@@ -7,10 +7,10 @@ from uuid import uuid4
 
 from e2b_code_interpreter import Execution, OutputMessage, Sandbox
 
-from agent_harness.agent.context import ACTIVE_CALL, Context
-from agent_harness.agent.messages import ToolCall, ToolResult
-from agent_harness.agent.tool import Tool, ToolDefinition
+from agent_harness.core.context import ACTIVE_CALL, Context
+from agent_harness.core.messages import ToolCall, ToolResult
 from agent_harness.library.result import Err, Ok
+from agent_harness.tools.base import Tool, ToolDefinition
 from agent_harness.tools.python_runner import PythonTool
 from agent_harness.tools.sandbox import BaseSandboxSession
 

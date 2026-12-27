@@ -8,7 +8,7 @@ from typing import Any
 from openai import AsyncOpenAI
 from openai.types.chat import ChatCompletion
 
-from agent_harness.agent.messages import ModelMessage, ToolCall, ToolResult, UserMessage
+from agent_harness.core.messages import ModelMessage, ToolCall, ToolResult, UserMessage
 from agent_harness.library.result import Err, Ok, Result
 
 from ..types import (

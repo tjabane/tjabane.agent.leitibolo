@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from PIL import Image
 
 from agent_harness.agent import ToolLoopAgent as Agent
-from agent_harness.agent.messages import (
+from agent_harness.core.messages import (
     ToolCall,
     ToolResult,
 )

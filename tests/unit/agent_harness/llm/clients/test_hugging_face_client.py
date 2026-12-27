@@ -12,13 +12,12 @@ from huggingface_hub import AsyncInferenceClient, ChatCompletionOutput
 from huggingface_hub.errors import HfHubHTTPError, LocalTokenNotFoundError
 
 from agent_harness.agent import ToolLoopAgent as Agent
-from agent_harness.agent.messages import (
+from agent_harness.core.messages import (
     ModelMessage,
     ToolCall,
     ToolResult,
     UserMessage,
 )
-from agent_harness.agent.tool import Tool, ToolDefinition
 from agent_harness.library.result import Err, Ok
 from agent_harness.llm import (
     HuggingFaceModelClient,
@@ -28,6 +27,7 @@ from agent_harness.llm import (
     ReasoningEffort,
     StopReason,
 )
+from agent_harness.tools.base import Tool, ToolDefinition
 
 
 def completion(

@@ -11,11 +11,11 @@ from agent_harness.agent import (
     DelegatorAgent,
     ToolLoopAgent,
 )
-from agent_harness.agent.messages import ModelMessage, ToolCall, ToolResult, UserMessage
-from agent_harness.agent.tool import Tool, ToolDefinition
+from agent_harness.core.messages import ModelMessage, ToolCall, ToolResult, UserMessage
 from agent_harness.library.result import Err, Ok, Result
 from agent_harness.llm import ModelClient, ModelRequest, ModelResponse, StopReason
 from agent_harness.tools import LocalSandboxSession
+from agent_harness.tools.base import Tool, ToolDefinition
 
 
 class FakeModelClient(ModelClient):

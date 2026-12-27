@@ -22,7 +22,7 @@ from pptx.shapes.group import GroupShape
 from pptx.slide import Slide
 from pptx.table import _Cell, _Row
 
-from agent_harness.agent.tool import Tool, ToolDefinition
+from agent_harness.tools.base import Tool, ToolDefinition
 
 
 class OfficeDocumentType(StrEnum):

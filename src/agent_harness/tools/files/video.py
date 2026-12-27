@@ -11,7 +11,7 @@ from urllib.parse import ParseResult, urlparse
 from google import genai
 from google.genai import types
 
-from agent_harness.agent.tool import Tool, ToolDefinition
+from agent_harness.tools.base import Tool, ToolDefinition
 from agent_harness.tools.sandbox import BaseSandboxSession
 
 _DEFAULT_MODEL: str = "gemini-3.5-flash"

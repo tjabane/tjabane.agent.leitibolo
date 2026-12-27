@@ -8,8 +8,8 @@ from typing import Any
 
 from evals.bridge import BridgePythonTool
 
-from agent_harness.agent.tool import Tool, ToolDefinition
 from agent_harness.tools import LocalSandboxSession, PythonTool
+from agent_harness.tools.base import Tool, ToolDefinition
 
 
 class _FakeWebTool(Tool):

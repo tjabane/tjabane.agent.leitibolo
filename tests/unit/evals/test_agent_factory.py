@@ -13,7 +13,7 @@ from evals.prompts import GAIA_PROMPT
 
 from agent_harness.agent import AgentResult
 from agent_harness.agent import ToolLoopAgent as Agent
-from agent_harness.agent.messages import ModelMessage
+from agent_harness.core.messages import ModelMessage
 from agent_harness.library.result import Ok
 from agent_harness.llm import ModelResponse, ReasoningEffort, StopReason
 from agent_harness.tools import ExaSearchTool, WebSearchTool

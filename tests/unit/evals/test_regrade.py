@@ -15,8 +15,8 @@ from evals.report import save_results
 from evals.scoring import scoring_metadata
 
 from agent_harness.agent import AgentResult
-from agent_harness.agent.context import Context
-from agent_harness.agent.messages import ModelMessage
+from agent_harness.core.context import Context
+from agent_harness.core.messages import ModelMessage
 from agent_harness.library.result import Err, Ok
 
 

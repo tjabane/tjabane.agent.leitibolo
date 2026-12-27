@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from agent_harness.agent.context import Context
+from agent_harness.core.context import Context
 from agent_harness.library.result import Result
 
 

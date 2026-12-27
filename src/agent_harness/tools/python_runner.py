@@ -14,7 +14,7 @@ from e2b import (
 )
 from e2b_code_interpreter import Execution, Result, Sandbox
 
-from agent_harness.agent.tool import Tool, ToolDefinition
+from agent_harness.tools.base import Tool, ToolDefinition
 from agent_harness.tools.sandbox import BaseSandboxSession
 
 

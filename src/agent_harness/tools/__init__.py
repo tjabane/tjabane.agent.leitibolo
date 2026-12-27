@@ -1,5 +1,6 @@
 """Tool implementations available to agents."""
 
+from .base import Tool, ToolDefinition
 from .bridge_python import BridgePythonTool
 from .delegate import DelegateTool
 from .exa_search import ExaSearchTool
@@ -33,6 +34,8 @@ __all__: list[str] = [
     "ShellTool",
     "TodoItem",
     "TodoTool",
+    "Tool",
+    "ToolDefinition",
     "VideoReaderTool",
     "WebBrowseTool",
     "WebSearchCache",

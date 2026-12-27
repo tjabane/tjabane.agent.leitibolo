@@ -15,7 +15,7 @@ from deepeval.test_case import LLMTestCase
 from deepeval.test_case import ToolCall as EvalToolCall
 
 from agent_harness.agent import Agent, AgentResult
-from agent_harness.agent.messages import ToolCall, ToolResult
+from agent_harness.core.messages import ToolCall, ToolResult
 from agent_harness.library.result import Err, Ok
 
 from .gaia import GaiaTask

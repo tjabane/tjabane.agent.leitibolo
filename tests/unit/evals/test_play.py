@@ -12,8 +12,8 @@ from evals.play.__main__ import run_question
 from evals.play.trace import save_trace
 
 from agent_harness.agent import AgentResult
-from agent_harness.agent.context import Context
-from agent_harness.agent.messages import ModelMessage, ToolCall, ToolResult, UserMessage
+from agent_harness.core.context import Context
+from agent_harness.core.messages import ModelMessage, ToolCall, ToolResult, UserMessage
 from agent_harness.library.result import Err, Ok
 from agent_harness.llm import ModelResponse, StopReason
 

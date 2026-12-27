@@ -20,7 +20,7 @@ class Event:
 
 class Context:
     def __init__(self) -> None:
-        self._run_id = str(uuid4())
+        self._run_id: str = str(uuid4())
         self._events: list[Event] = []
 
     @property
@@ -36,13 +36,14 @@ class Context:
         self, message: Message, *, parent_call_id: str | None = None
     ) -> Event:
         """Record a message with this context's run ID."""
-        event = Event(
+        event: Event = Event(
             run_id=self.run_id, message=message, parent_call_id=parent_call_id
         )
         self._events.append(event)
         return event
 
     def add_events(self, messages: Iterable[Message]) -> None:
+        message: Message
         for message in messages:
             self.add_event(message=message)
 

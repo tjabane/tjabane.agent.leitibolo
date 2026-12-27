@@ -5,8 +5,8 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Literal
 
-from agent_harness.agent.messages import Message, ModelMessage, ToolCall
-from agent_harness.agent.tool import ToolDefinition
+from agent_harness.core.messages import Message, ModelMessage, ToolCall
+from agent_harness.tools.base import ToolDefinition
 
 
 @dataclass(frozen=True)

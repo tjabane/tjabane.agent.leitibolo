@@ -6,8 +6,8 @@ from pathlib import Path
 from typing import Any
 
 from agent_harness.agent import AgentResult
-from agent_harness.agent.context import Event
-from agent_harness.agent.messages import Message, ToolCall
+from agent_harness.core.context import Event
+from agent_harness.core.messages import Message, ToolCall
 from agent_harness.library.result import Err, Ok
 from evals.redundancy import annotate
 from evals.view import render_viewer

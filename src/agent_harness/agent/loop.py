@@ -9,12 +9,12 @@ from pathlib import Path
 from typing import Any, Literal, Protocol, runtime_checkable
 
 from agent_harness.agent.base import Agent, AgentResult
-from agent_harness.agent.context import ACTIVE_CALL, Context
-from agent_harness.agent.messages import ModelMessage, ToolCall, ToolResult, UserMessage
-from agent_harness.agent.tool import Tool
+from agent_harness.core.context import ACTIVE_CALL, Context
+from agent_harness.core.messages import ModelMessage, ToolCall, ToolResult, UserMessage
 from agent_harness.library.result import Err, Ok, Result
 from agent_harness.llm import ModelClient, ModelRequest, StopReason
 from agent_harness.llm.types import ModelResponse
+from agent_harness.tools.base import Tool
 
 _ATTACHMENT_READER_TOOLS: frozenset[str] = frozenset(
     {"file_reader", "media_reader", "audio_transcriber", "video_reader"}

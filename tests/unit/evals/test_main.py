@@ -19,7 +19,7 @@ from evals.prompts import (
     GAIA_PROMPT,
 )
 
-from agent_harness.agent.messages import ModelMessage
+from agent_harness.core.messages import ModelMessage
 from agent_harness.library.result import Err, Ok
 from agent_harness.llm import ModelRequest, ModelResponse, StopReason
 

@@ -3,15 +3,15 @@
 from collections.abc import Sequence
 
 from agent_harness.agent.loop import ToolLoopAgent
-from agent_harness.agent.tool import Tool
 from agent_harness.llm import ModelClient
+from agent_harness.tools.base import Tool
 
 DEFAULT_WORKER_INSTRUCTIONS: str = (
     "You are an ephemeral execution worker handling a single delegated sub-task.\n"
     "1. Execute the requested specification directly using your available tools. "
     "Use Python to fetch, filter, parse, compute, and verify results rather than "
     "guessing.\n"
-    "2. Sandbox variables and files persist across delegations—reuse existing "
+    "2. Sandbox variables and files persist across delegationsâ€”reuse existing "
     "state when referenced and report any new variable names or file paths you "
     "create.\n"
     "3. Return ONLY a concise, verified summary answering the delegated goal "

@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from agent_harness.agent.tool import Tool, ToolDefinition
+from agent_harness.tools.base import Tool, ToolDefinition
 
 TodoStatus = Literal["pending", "in_progress", "completed"]
 _VALID_STATUSES: frozenset[str] = frozenset({"pending", "in_progress", "completed"})

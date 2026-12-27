@@ -9,7 +9,7 @@ from evals.gaia import GaiaTask
 from evals.report import summarize_results
 
 from agent_harness.agent import ToolLoopAgent as Agent
-from agent_harness.agent.messages import ModelMessage
+from agent_harness.core.messages import ModelMessage
 from agent_harness.library.result import Ok
 from agent_harness.llm import ModelClient, ModelResponse, StopReason
 

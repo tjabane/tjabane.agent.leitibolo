@@ -14,7 +14,7 @@ from unittest.mock import MagicMock, patch
 from google.genai import types
 
 from agent_harness.agent import ToolLoopAgent as Agent
-from agent_harness.agent.messages import ToolCall, ToolResult
+from agent_harness.core.messages import ToolCall, ToolResult
 from agent_harness.library.result import Ok, Result
 from agent_harness.llm import ModelClient, ModelRequest, ModelResponse
 from agent_harness.tools import VideoReaderTool

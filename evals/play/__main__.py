@@ -7,8 +7,8 @@ from pathlib import Path
 from time import monotonic
 
 from agent_harness.agent import Agent, AgentResult
-from agent_harness.agent.context import Event
-from agent_harness.agent.messages import Message, ToolCall, ToolResult
+from agent_harness.core.context import Event
+from agent_harness.core.messages import Message, ToolCall, ToolResult
 from agent_harness.library.result import Err, Ok
 from evals.agent_factory import create_agent
 from evals.config import ModelSettings

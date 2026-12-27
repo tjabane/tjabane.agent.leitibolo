@@ -9,13 +9,12 @@ from unittest.mock import AsyncMock, Mock, patch
 
 from openai.types.chat import ChatCompletion
 
-from agent_harness.agent.messages import (
+from agent_harness.core.messages import (
     ModelMessage,
     ToolCall,
     ToolResult,
     UserMessage,
 )
-from agent_harness.agent.tool import ToolDefinition
 from agent_harness.library.result import Err, Ok, Result
 from agent_harness.llm import (
     ImageRequest,
@@ -26,6 +25,7 @@ from agent_harness.llm import (
     StopReason,
 )
 from agent_harness.llm.usage import TokenUsage
+from agent_harness.tools.base import ToolDefinition
 
 
 def completion(

@@ -10,8 +10,8 @@ from evals.report import save_results
 from evals.scoring import scoring_metadata
 
 from agent_harness.agent import AgentResult
-from agent_harness.agent.context import Context
-from agent_harness.agent.messages import ModelMessage, ToolCall, ToolResult, UserMessage
+from agent_harness.core.context import Context
+from agent_harness.core.messages import ModelMessage, ToolCall, ToolResult, UserMessage
 from agent_harness.library.result import Err, Ok
 
 
@@ -20,7 +20,7 @@ class ReportTests(unittest.TestCase):
         task = GaiaTask.from_row(
             {
                 "task_id": "one",
-                "Question": "Calculate Ï€",
+                "Question": "Calculate Ãâ‚¬",
                 "Level": 1,
                 "Final answer": "3.14",
             }
@@ -69,7 +69,7 @@ class ReportTests(unittest.TestCase):
                 "unscored": 0,
             },
         )
-        self.assertEqual(report["results"][0]["task"]["question"], "Calculate Ï€")
+        self.assertEqual(report["results"][0]["task"]["question"], "Calculate Ãâ‚¬")
         self.assertEqual(
             report["results"][0]["agent_result"], {"value": "FINAL ANSWER: 3.14"}
         )

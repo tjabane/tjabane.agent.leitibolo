@@ -8,7 +8,7 @@ from typing import Any
 
 from openai import AsyncOpenAI
 
-from agent_harness.agent.tool import Tool, ToolDefinition
+from agent_harness.tools.base import Tool, ToolDefinition
 from agent_harness.tools.sandbox import BaseSandboxSession
 
 _DEFAULT_MODEL: str = "gpt-4o-mini-transcribe"

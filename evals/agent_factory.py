@@ -7,7 +7,6 @@ from pathlib import Path
 from typing import Literal
 
 from agent_harness.agent import Agent, DelegatorAgent, ToolLoopAgent
-from agent_harness.agent.tool import Tool
 from agent_harness.llm import HuggingFaceModelClient, OpenAIModelClient
 from agent_harness.llm.usage import TokenUsage
 from agent_harness.tools import (
@@ -28,6 +27,7 @@ from agent_harness.tools import (
     WebBrowseTool,
     WebSearchTool,
 )
+from agent_harness.tools.base import Tool
 from evals.config import ModelSettings
 
 from .observations import WEB_TOOLS, Audit, EvaluationCache, ObservedTool

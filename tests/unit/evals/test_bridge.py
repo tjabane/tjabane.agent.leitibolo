@@ -12,11 +12,11 @@ from evals.bridge import BridgePythonTool
 
 from agent_harness.agent import AgentResult
 from agent_harness.agent import ToolLoopAgent as Agent
-from agent_harness.agent.messages import ModelMessage, ToolCall
-from agent_harness.agent.tool import Tool
+from agent_harness.core.messages import ModelMessage, ToolCall
 from agent_harness.library.result import Ok
 from agent_harness.llm import ModelRequest, ModelResponse, StopReason
 from agent_harness.tools import SandboxSession
+from agent_harness.tools.base import Tool
 
 
 class BridgeTests(unittest.IsolatedAsyncioTestCase):

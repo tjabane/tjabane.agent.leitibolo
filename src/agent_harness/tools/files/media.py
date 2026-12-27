@@ -1,16 +1,21 @@
 """Describe local or sandbox images using an online vision model."""
 
+from __future__ import annotations
+
 import asyncio
 from io import BytesIO
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from PIL import Image, ImageOps
 
-from agent_harness.agent.tool import Tool, ToolDefinition
 from agent_harness.library.result import Err, Result
-from agent_harness.llm import ImageRequest, ModelClient
+from agent_harness.tools.base import Tool, ToolDefinition
 from agent_harness.tools.sandbox import BaseSandboxSession
+
+if TYPE_CHECKING:
+    from agent_harness.llm.clients.model_client import ModelClient
+    from agent_harness.llm.types import ImageRequest
 
 IMAGE_DESCRIPTION_PROMPT: str = (
     "Describe this image accurately and in detail. Include "
@@ -169,6 +174,8 @@ class ImageReaderTool(Tool):
             FileNotFoundError: If the file does not exist.
             ValueError: If the image cannot be decoded.
         """
+        from agent_harness.llm.types import ImageRequest
+
         raw: bytes = self._read_bytes(file_path)
         try:
             image: Image.Image

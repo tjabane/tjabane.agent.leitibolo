@@ -5,8 +5,8 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from agent_harness.agent.loop import ToolLoopAgent
-from agent_harness.agent.tool import Tool
 from agent_harness.llm import ModelClient
+from agent_harness.tools.base import Tool
 from agent_harness.tools.delegate import DelegateTool
 from agent_harness.tools.local_sandbox import LocalSandboxSession
 from agent_harness.tools.python_runner import PythonTool

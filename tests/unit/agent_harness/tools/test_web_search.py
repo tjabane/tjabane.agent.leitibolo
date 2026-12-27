@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, patch
 from urllib.error import HTTPError, URLError
 
 from agent_harness.agent import ToolLoopAgent as Agent
-from agent_harness.agent.messages import ModelMessage, ToolCall, ToolResult
+from agent_harness.core.messages import ModelMessage, ToolCall, ToolResult
 from agent_harness.library.result import Err, Ok
 from agent_harness.llm import ModelClient, ModelResponse, StopReason
 from agent_harness.tools import WebSearchTool

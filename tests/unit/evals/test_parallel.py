@@ -13,7 +13,7 @@ from evals.gaia import GaiaTask
 from evals.metrics import AnswerMatchMetric
 
 from agent_harness.agent import ToolLoopAgent as Agent
-from agent_harness.agent.messages import ModelMessage, UserMessage
+from agent_harness.core.messages import ModelMessage, UserMessage
 from agent_harness.library.result import Err, Ok, Result
 from agent_harness.llm import ModelClient, ModelRequest, ModelResponse, StopReason
 

@@ -1,15 +1,18 @@
 """Delegate self-contained sub-tasks to an ephemeral CodeWorkerAgent."""
 
-from pathlib import Path
-from typing import Any
+from __future__ import annotations
 
-from agent_harness.agent.base import AgentResult
-from agent_harness.agent.context import ACTIVE_CALL, Context, Event
-from agent_harness.agent.tool import Tool, ToolDefinition
-from agent_harness.agent.worker import DEFAULT_WORKER_INSTRUCTIONS, CodeWorkerAgent
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from agent_harness.core.context import ACTIVE_CALL, Context, Event
 from agent_harness.library.result import Err
-from agent_harness.llm import ModelClient
+from agent_harness.tools.base import Tool, ToolDefinition
 from agent_harness.tools.sandbox import BaseSandboxSession
+
+if TYPE_CHECKING:
+    from agent_harness.agent.base import AgentResult
+    from agent_harness.llm.clients.model_client import ModelClient
 
 
 class DelegateTool(Tool):
@@ -28,7 +31,7 @@ class DelegateTool(Tool):
         model_client: ModelClient,
         tools: list[Tool],
         *,
-        instructions: str = DEFAULT_WORKER_INSTRUCTIONS,
+        instructions: str | None = None,
         max_iterations: int = 8,
         session: BaseSandboxSession | None = None,
         name: str = "delegate_code",
@@ -63,7 +66,7 @@ class DelegateTool(Tool):
                 )
         self._model_client: ModelClient = model_client
         self._tools: list[Tool] = list(tools)
-        self._instructions: str = instructions
+        self._instructions: str | None = instructions
         self._max_iterations: int = max_iterations
         self.session: BaseSandboxSession | None = session
         self._name: str = name.strip()
@@ -163,9 +166,18 @@ class DelegateTool(Tool):
                 raise ValueError("Context must be nonempty text when provided.")
             query = f"{query}\n\nContext:\n{context_arg.strip()}"
 
+        from agent_harness.agent.worker import (
+            DEFAULT_WORKER_INSTRUCTIONS,
+            CodeWorkerAgent,
+        )
+
         parent_active: tuple[Context, str] | None = ACTIVE_CALL.get()
         worker: CodeWorkerAgent = CodeWorkerAgent(
-            instructions=self._instructions,
+            instructions=(
+                self._instructions
+                if self._instructions is not None
+                else DEFAULT_WORKER_INSTRUCTIONS
+            ),
             model_client=self._model_client,
             tools=self._tools,
             max_iterations=self._max_iterations,
