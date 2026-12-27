@@ -216,6 +216,13 @@ class AudioTranscriberToolTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(RuntimeError, "ConnectionError"):
                 await failing_tool.execute(file_path=str(path))
 
+            class _StatusError(RuntimeError):
+                status_code: int = 429
+
+            failing_client.transcriptions.error = _StatusError("secret-body")
+            with self.assertRaisesRegex(RuntimeError, r"_StatusError \(HTTP 429\)"):
+                await failing_tool.execute(file_path=str(path))
+
             blank_client: _FakeOpenAIClient = _FakeOpenAIClient(
                 _FakeTranscription("   ")
             )

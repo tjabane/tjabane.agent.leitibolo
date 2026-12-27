@@ -46,7 +46,7 @@ class WebSearchCacheTests(unittest.TestCase):
         first: str
         second: str
         with patch(
-            "agent_harness.tools.web_search.urlopen",
+            "agent_harness.tools.web.search.urlopen",
             return_value=io.BytesIO(b'{"results": []}'),
         ) as send:
             first = tool.execute(query=" Moon ")
@@ -65,11 +65,9 @@ class WebSearchCacheTests(unittest.TestCase):
         clock: Mock
         updated: str
         with (
+            patch("agent_harness.tools.web.cache.time", return_value=100) as clock,
             patch(
-                "agent_harness.tools.web_search_cache.time", return_value=100
-            ) as clock,
-            patch(
-                "agent_harness.tools.web_search.urlopen",
+                "agent_harness.tools.web.search.urlopen",
                 side_effect=[
                     io.BytesIO(b'{"results": []}'),
                     io.BytesIO(
@@ -95,7 +93,7 @@ class WebSearchCacheTests(unittest.TestCase):
         tool: WebSearchTool = WebSearchTool(api_key="secret", cache=self.cache)
         send: Mock
         with patch(
-            "agent_harness.tools.web_search.urlopen",
+            "agent_harness.tools.web.search.urlopen",
             side_effect=lambda *args, **kwargs: io.BytesIO(b'{"results": []}'),
         ) as send:
             tool.execute(query="Moon", max_results=5)
@@ -134,7 +132,7 @@ class WebSearchCacheTests(unittest.TestCase):
             with (
                 self.subTest(query=query),
                 patch(
-                    "agent_harness.tools.web_search.urlopen",
+                    "agent_harness.tools.web.search.urlopen",
                     side_effect=[failure, io.BytesIO(b'{"results": []}')],
                 ) as send,
             ):
@@ -148,7 +146,7 @@ class WebSearchCacheTests(unittest.TestCase):
         cache: Mock = Mock(spec=WebSearchCache)
         tool: WebSearchTool = WebSearchTool(api_key="secret", cache=cache)
         send: Mock
-        with patch("agent_harness.tools.web_search.urlopen") as send:
+        with patch("agent_harness.tools.web.search.urlopen") as send:
             with self.assertRaises(ValueError):
                 tool.execute(query=" ")
             with self.assertRaises(ValueError):

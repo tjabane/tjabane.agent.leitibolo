@@ -14,6 +14,8 @@ from google.genai import types
 from agent_harness.tools.base import Tool, ToolDefinition
 from agent_harness.tools.sandbox import BaseSandboxSession
 
+from ._io import format_api_error, read_file_bytes
+
 _DEFAULT_MODEL: str = "gemini-3.5-flash"
 _DEFAULT_PROMPT: str = (
     "Describe what happens in this video in detail, including visual elements, "
@@ -234,7 +236,7 @@ class VideoReaderTool(Tool):
         mime_type: str | None = _VIDEO_MIME_TYPES.get(extension)
         if mime_type is None:
             raise ValueError(f"Unsupported video format: {extension or '(none)'}")
-        raw: bytes = self._read_bytes(file_path)
+        raw: bytes = read_file_bytes(file_path, self._session)
         if not raw:
             raise ValueError(f"Video file is empty: {file_path}")
         if len(raw) > _MAX_INLINE_BYTES:
@@ -242,41 +244,6 @@ class VideoReaderTool(Tool):
                 f"Video file exceeds the 20 MB inline Gemini limit: {file_path}"
             )
         return mime_type, raw
-
-    def _read_bytes(self, file_path: str) -> bytes:
-        """Load raw video bytes from the local filesystem or E2B sandbox.
-
-        Args:
-            file_path: Local path or stateful E2B sandbox path.
-
-        Returns:
-            Raw bytes of the target file.
-
-        Raises:
-            FileNotFoundError: If the file cannot be found locally or in E2B.
-        """
-        local_path: Path = Path(file_path)
-        if local_path.is_file():
-            return local_path.read_bytes()
-        if self._session is not None and self._session.stateful:
-            try:
-                with self._session.acquire() as sandbox:
-                    data: bytes | bytearray = sandbox.files.read(
-                        file_path, format="bytes"
-                    )
-                    return bytes(data)
-            except FileNotFoundError:
-                raise
-            except Exception as error:
-                message: str = str(error).lower()
-                if (
-                    "not found" in message
-                    or "no such file" in message
-                    or "does not exist" in message
-                ):
-                    raise FileNotFoundError(f"File not found: {file_path}") from error
-                raise
-        raise FileNotFoundError(f"File not found: {file_path}")
 
     async def _analyze(self, *, video_part: types.Part, prompt: str) -> str:
         """Send the video part and prompt to Gemini and return the text answer.
@@ -332,9 +299,7 @@ class VideoReaderTool(Tool):
                 contents=contents,
             )
         except Exception as error:
-            raise RuntimeError(
-                f"Video analysis failed: {type(error).__name__}."
-            ) from None
+            raise RuntimeError(format_api_error("Video analysis", error)) from None
         text: Any = getattr(response, "text", None)
         if not isinstance(text, str) or not text.strip():
             raise RuntimeError("Video analysis returned no text.")

@@ -76,7 +76,7 @@ class PlaygroundTraceTests(unittest.TestCase):
 
 class PlaygroundSessionTests(unittest.IsolatedAsyncioTestCase):
     @patch.dict("os.environ", {"E2B_API_KEY": "test"})
-    @patch("agent_harness.tools.python_runner.Sandbox.create")
+    @patch("agent_harness.tools.sandbox.e2b.Sandbox.create")
     @patch("evals.agent_factory._create_model_client")
     async def test_cleanup_after_failure(
         self, client: MagicMock, create: MagicMock

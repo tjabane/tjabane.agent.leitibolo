@@ -68,7 +68,7 @@ class ObservationTests(unittest.TestCase):
         with (
             TemporaryDirectory() as directory,
             patch(
-                "agent_harness.tools.web_search.WebSearchTool._search_tavily",
+                "agent_harness.tools.web.search.WebSearchTool._search_tavily",
                 return_value=raw,
             ) as search,
         ):
@@ -97,7 +97,7 @@ class ObservationTests(unittest.TestCase):
             TemporaryDirectory() as folder,
             patch("evals.__main__.load_non_visual_tasks", return_value=[task]),
             patch(
-                "agent_harness.tools.web_search.WebSearchTool._search_tavily",
+                "agent_harness.tools.web.search.WebSearchTool._search_tavily",
                 return_value=json.dumps(
                     {
                         "query": "example",

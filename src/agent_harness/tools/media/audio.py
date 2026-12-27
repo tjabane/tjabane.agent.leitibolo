@@ -11,6 +11,8 @@ from openai import AsyncOpenAI
 from agent_harness.tools.base import Tool, ToolDefinition
 from agent_harness.tools.sandbox import BaseSandboxSession
 
+from ._io import format_api_error, read_file_bytes
+
 _DEFAULT_MODEL: str = "gpt-4o-mini-transcribe"
 _MAX_FILE_BYTES: int = 25 * 1024 * 1024
 _SUPPORTED_EXTENSIONS: frozenset[str] = frozenset(
@@ -178,7 +180,7 @@ class AudioTranscriberTool(Tool):
         extension: str = path.suffix.lower()
         if extension not in _SUPPORTED_EXTENSIONS:
             raise ValueError(f"Unsupported audio format: {extension or '(none)'}")
-        raw: bytes = self._read_bytes(file_path)
+        raw: bytes = read_file_bytes(file_path, self._session)
         if not raw:
             raise ValueError(f"Audio file is empty: {file_path}")
         if len(raw) > _MAX_FILE_BYTES:
@@ -186,41 +188,6 @@ class AudioTranscriberTool(Tool):
                 f"Audio file exceeds the 25 MB OpenAI API limit: {file_path}"
             )
         return path.name, raw
-
-    def _read_bytes(self, file_path: str) -> bytes:
-        """Load raw audio bytes from the local filesystem or E2B sandbox.
-
-        Args:
-            file_path: Local path or stateful E2B sandbox path.
-
-        Returns:
-            Raw bytes of the target file.
-
-        Raises:
-            FileNotFoundError: If the file cannot be found locally or in E2B.
-        """
-        local_path: Path = Path(file_path)
-        if local_path.is_file():
-            return local_path.read_bytes()
-        if self._session is not None and self._session.stateful:
-            try:
-                with self._session.acquire() as sandbox:
-                    data: bytes | bytearray = sandbox.files.read(
-                        file_path, format="bytes"
-                    )
-                    return bytes(data)
-            except FileNotFoundError:
-                raise
-            except Exception as error:
-                message: str = str(error).lower()
-                if (
-                    "not found" in message
-                    or "no such file" in message
-                    or "does not exist" in message
-                ):
-                    raise FileNotFoundError(f"File not found: {file_path}") from error
-                raise
-        raise FileNotFoundError(f"File not found: {file_path}")
 
     async def _transcribe(
         self,
@@ -290,9 +257,7 @@ class AudioTranscriberTool(Tool):
         try:
             response: Any = await client.audio.transcriptions.create(**options)
         except Exception as error:
-            raise RuntimeError(
-                f"Audio transcription failed: {type(error).__name__}."
-            ) from None
+            raise RuntimeError(format_api_error("Audio transcription", error)) from None
         text: Any = (
             response if isinstance(response, str) else getattr(response, "text", None)
         )

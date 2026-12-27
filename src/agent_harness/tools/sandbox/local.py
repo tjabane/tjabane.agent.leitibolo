@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from .sandbox import BaseSandboxSession
+from .base import BaseSandboxSession
 
 _WORKER_SCRIPT: str = r"""
 import ast

@@ -62,7 +62,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch.dict(os.environ, {"E2B_API_KEY": "secret-token"}),
             patch(
-                "agent_harness.tools.python_runner.Sandbox.create", return_value=sandbox
+                "agent_harness.tools.sandbox.e2b.Sandbox.create", return_value=sandbox
             ),
         ):
             result: AgentResult = await Agent("test", client, [tool]).run("test")

@@ -17,7 +17,7 @@ from agent_harness.tools import PythonTool
 
 
 @patch.dict("os.environ", {"E2B_API_KEY": "test"})
-@patch("agent_harness.tools.python_runner.Sandbox.create")
+@patch("agent_harness.tools.sandbox.e2b.Sandbox.create")
 class AttachmentTests(unittest.IsolatedAsyncioTestCase):
     async def test_verify_and_isolate_each_upload(self, create: MagicMock) -> None:
         client: AsyncMock = AsyncMock(spec=ModelClient)

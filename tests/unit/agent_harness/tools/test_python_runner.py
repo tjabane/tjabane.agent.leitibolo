@@ -10,7 +10,7 @@ from agent_harness.tools import PythonTool, SandboxSession, ShellTool
 
 
 @patch.dict(os.environ, {"E2B_API_KEY": "test"})
-@patch("agent_harness.tools.python_runner.Sandbox.create")
+@patch("agent_harness.tools.sandbox.e2b.Sandbox.create")
 class PythonToolTests(unittest.TestCase):
     def test_output_and_cleanup(self, create: MagicMock) -> None:
         sandbox: MagicMock = create.return_value.__enter__.return_value

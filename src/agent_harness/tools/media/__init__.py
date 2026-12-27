@@ -1,7 +1,7 @@
-"""Tools for reading media files."""
+"""Multimodal perception tools for images, audio, and video."""
 
 from .audio import AudioTranscriberTool
-from .media import ImageReaderTool
+from .image import ImageReaderTool
 from .video import VideoReaderTool
 
 __all__: list[str] = [

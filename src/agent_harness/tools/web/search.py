@@ -1,6 +1,7 @@
 """Search the web through Tavily and return sources to the model."""
 
 import json
+import math
 import os
 from http.client import HTTPResponse
 from typing import Any
@@ -9,7 +10,7 @@ from urllib.request import Request, urlopen
 
 from agent_harness.tools.base import Tool, ToolDefinition
 
-from .web_search_cache import WebSearchCache
+from .cache import WebSearchCache
 
 
 class WebSearchTool(Tool):
@@ -32,8 +33,8 @@ class WebSearchTool(Tool):
         Raises:
             ValueError: If the timeout is not positive.
         """
-        if timeout <= 0:
-            raise ValueError("Search timeout must be positive.")
+        if not math.isfinite(timeout) or timeout <= 0:
+            raise ValueError("Search timeout must be finite and positive.")
         self._api_key: str | None = (
             api_key if api_key is not None else os.environ.get("TAVILY_API_KEY")
         )

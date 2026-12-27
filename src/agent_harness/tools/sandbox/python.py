@@ -1,18 +1,17 @@
-"""Host web tool bridge over sandbox stdout and temporary reply files."""
+"""Python execution tools for E2B and local sandboxes, with optional host web bridge."""
 
 import json
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 from uuid import uuid4
-
-from e2b_code_interpreter import Execution, OutputMessage, Sandbox
 
 from agent_harness.core.context import ACTIVE_CALL, Context
 from agent_harness.core.messages import ToolCall, ToolResult
 from agent_harness.library.result import Err, Ok
 from agent_harness.tools.base import Tool, ToolDefinition
-from agent_harness.tools.python_runner import PythonTool
-from agent_harness.tools.sandbox import BaseSandboxSession
+
+from .base import BaseSandboxSession, SandboxTool, bounded_output
 
 _HELPERS: str = r"""
 def _host_web(name: str, arguments: dict) -> dict:
@@ -41,8 +40,102 @@ def web_search(query: str, max_results: int = 5) -> dict:
 """
 
 
+class PythonTool(SandboxTool):
+    """Run Python snippets inside a sandbox session."""
+
+    timeout_seconds: int = 20
+
+    def stage_file(self, path: Path) -> str:
+        """Copy a harness-selected attachment into this question's sandbox.
+
+        Args:
+            path: Local attachment supplied by the evaluation harness.
+
+        Returns:
+            Absolute sandbox path.
+
+        Raises:
+            ValueError: The session cannot persist files.
+            OSError: Reading or verifying the attachment failed.
+        """
+        return self.session.stage_file(path)
+
+    @property
+    def definition(self) -> ToolDefinition:
+        """Return the model-facing Python execution schema.
+
+        Returns:
+            Tool definition for ``run_python``.
+        """
+        scope: str = (
+            "Variables, imports, functions and files persist across calls "
+            "for this question. "
+            if self.session.stateful
+            else "Each call starts fresh. Include all inputs and imports. "
+        )
+        network: str = (
+            "Internet access enabled." if self.session.internet else "No internet."
+        )
+        return ToolDefinition(
+            name="run_python",
+            description=(
+                f"Run Python in a sandbox for up to {self.timeout_seconds} seconds. "
+                f"{scope}{network} No local project files. "
+                "Use print() or a final expression to return text."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {"code": {"type": "string"}},
+                "required": ["code"],
+                "additionalProperties": False,
+            },
+        )
+
+    def execute(self, code: str) -> str:
+        """Run Python and collect text observations.
+
+        Args:
+            code: Python source for one execution.
+
+        Returns:
+            Bounded text output, including any Python exception.
+
+        Raises:
+            ValueError: If the source or sandbox credentials are missing.
+        """
+        if not isinstance(code, str) or not code.strip():
+            raise ValueError("Provide non-empty Python code.")
+        sandbox: Any
+        with self.session.acquire() as sandbox:
+            execution: Any = self._run(sandbox, code)
+
+        parts: list[str] = ["".join(execution.logs.stdout).rstrip()]
+        if execution.logs.stderr:
+            parts.append("stderr: " + "".join(execution.logs.stderr).rstrip())
+        result: Any
+        for result in execution.results:
+            if result.text:
+                parts.append(result.text)
+        if execution.error:
+            parts.append(f"{execution.error.name}: {execution.error.value}")
+        output: str = "\n".join(filter(None, parts))
+        return bounded_output(output or "No text output.")
+
+    def _run(self, sandbox: Any, code: str) -> Any:
+        """Execute code against an acquired sandbox handle.
+
+        Args:
+            sandbox: Active sandbox object from ``session.acquire()``.
+            code: Python source to execute.
+
+        Returns:
+            Execution object with ``logs``, ``results``, and ``error``.
+        """
+        return sandbox.run_code(code, timeout=self.timeout_seconds)
+
+
 class BridgePythonTool(PythonTool):
-    """Run Python with host-bridged web tools, keeping credentials on the host."""
+    """Run Python with host-bridged web search, keeping credentials on the host."""
 
     timeout_seconds: int = 60
 
@@ -58,6 +151,11 @@ class BridgePythonTool(PythonTool):
 
     @property
     def definition(self) -> ToolDefinition:
+        """Return the bridged Python tool schema.
+
+        Returns:
+            Tool definition documenting the bridged ``web_search`` helper.
+        """
         base: ToolDefinition = super().definition
         return replace(
             base,
@@ -93,7 +191,7 @@ class BridgePythonTool(PythonTool):
             active[0].add_event(result, parent_call_id=active[1])
         return reply
 
-    def _run(self, sandbox: Sandbox, code: str) -> Execution:
+    def _run(self, sandbox: Any, code: str) -> Any:
         """Answer streamed requests while the same Python cell is running.
 
         Args:
@@ -106,7 +204,7 @@ class BridgePythonTool(PythonTool):
         marker: str = "WEB_" + uuid4().hex
         pending: str = ""
 
-        def receive(chunk: OutputMessage) -> None:
+        def receive(chunk: Any) -> None:
             nonlocal pending
             pending += chunk.line
             line: str
@@ -132,7 +230,7 @@ class BridgePythonTool(PythonTool):
                 reply: dict[str, Any] = self._dispatch(name, args)
                 sandbox.files.write(f"/tmp/{key}.json", json.dumps(reply))
 
-        execution: Execution = sandbox.run_code(
+        execution: Any = sandbox.run_code(
             _HELPERS.replace("_MARKER_", marker) + "\n" + code,
             on_stdout=receive,
             timeout=self.timeout_seconds,

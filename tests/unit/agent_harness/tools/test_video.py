@@ -239,6 +239,13 @@ class VideoReaderToolTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(RuntimeError, "ConnectionError"):
             await failing_tool.execute(source="https://youtu.be/L1vXCYZAYYM")
 
+        class _ApiStatusError(RuntimeError):
+            code: int = 402
+
+        failing_client.models.error = _ApiStatusError("sensitive-payload")
+        with self.assertRaisesRegex(RuntimeError, r"_ApiStatusError \(HTTP 402\)"):
+            await failing_tool.execute(source="https://youtu.be/L1vXCYZAYYM")
+
         blank_client: _FakeGeminiClient = _FakeGeminiClient(_FakeResponse("   "))
         blank_tool: VideoReaderTool = VideoReaderTool(
             client=blank_client,  # type: ignore[arg-type]

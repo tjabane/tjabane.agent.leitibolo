@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 from io import BytesIO
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from PIL import Image, ImageOps
@@ -12,6 +11,8 @@ from PIL import Image, ImageOps
 from agent_harness.library.result import Err, Result
 from agent_harness.tools.base import Tool, ToolDefinition
 from agent_harness.tools.sandbox import BaseSandboxSession
+
+from ._io import read_file_bytes
 
 if TYPE_CHECKING:
     from agent_harness.llm.clients.model_client import ModelClient
@@ -125,41 +126,6 @@ class ImageReaderTool(Tool):
             raise RuntimeError(f"Image description failed: {result.error}")
         return result.value
 
-    def _read_bytes(self, file_path: str) -> bytes:
-        """Load raw image bytes from the local filesystem or E2B sandbox.
-
-        Args:
-            file_path: Local path or stateful E2B sandbox path.
-
-        Returns:
-            Raw bytes of the target file.
-
-        Raises:
-            FileNotFoundError: If the file cannot be found locally or in E2B.
-        """
-        local_path: Path = Path(file_path)
-        if local_path.is_file():
-            return local_path.read_bytes()
-        if self._session is not None and self._session.stateful:
-            try:
-                with self._session.acquire() as sandbox:
-                    data: bytes | bytearray = sandbox.files.read(
-                        file_path, format="bytes"
-                    )
-                    return bytes(data)
-            except FileNotFoundError:
-                raise
-            except Exception as error:
-                message: str = str(error).lower()
-                if (
-                    "not found" in message
-                    or "no such file" in message
-                    or "does not exist" in message
-                ):
-                    raise FileNotFoundError(f"File not found: {file_path}") from error
-                raise
-        raise FileNotFoundError(f"File not found: {file_path}")
-
     def _read_image(self, file_path: str, prompt: str) -> ImageRequest:
         """Decode an image's first frame and encode it as PNG.
 
@@ -176,7 +142,7 @@ class ImageReaderTool(Tool):
         """
         from agent_harness.llm.types import ImageRequest
 
-        raw: bytes = self._read_bytes(file_path)
+        raw: bytes = read_file_bytes(file_path, self._session)
         try:
             image: Image.Image
             with Image.open(BytesIO(raw)) as image:

@@ -20,7 +20,7 @@ from agent_harness.llm import (
     ModelRequest,
     ModelResponse,
 )
-from agent_harness.tools.files import ImageReaderTool
+from agent_harness.tools.media import ImageReaderTool
 
 
 class FakeModelClient(ModelClient):

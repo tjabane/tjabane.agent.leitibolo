@@ -76,7 +76,7 @@ class AgentFactoryTests(unittest.IsolatedAsyncioTestCase):
             patch.dict(os.environ, {"TAVILY_API_KEY": "test-key"}),
             patch("evals.agent_factory.HuggingFaceModelClient", return_value=client),
             patch(
-                "agent_harness.tools.web_search.urlopen",
+                "agent_harness.tools.web.search.urlopen",
                 return_value=io.BytesIO(b'{"results": []}'),
             ) as send,
         ):
