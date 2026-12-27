@@ -3,9 +3,9 @@
 Source: https://huggingface.co/spaces/gaia-benchmark/leaderboard/blob/main/content.py
 """
 
-from agent_harness.agent import DEFAULT_DELEGATOR_INSTRUCTIONS
+from agent_harness.agent import DEFAULT_ORCHESTRATOR_INSTRUCTIONS
 
-DELEGATOR_PREFIX: str = DEFAULT_DELEGATOR_INSTRUCTIONS
+DELEGATOR_PREFIX: str = DEFAULT_ORCHESTRATOR_INSTRUCTIONS
 
 GAIA_PROMPT = (
     "You are a general AI assistant. I will ask you a question. Report your"

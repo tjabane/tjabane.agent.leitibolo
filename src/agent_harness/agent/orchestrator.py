@@ -1,10 +1,10 @@
-"""Persistent Delegator implementing Ephemeral-Persistent State Separation."""
+"""Orchestrator agent implementing Ephemeral-Persistent State Separation."""
 
 import asyncio
 from collections.abc import Sequence
 from pathlib import Path
 
-from agent_harness.agent.loop import ToolLoopAgent
+from agent_harness.agent.react import ReActAgent
 from agent_harness.llm import ModelClient
 from agent_harness.tools.base import Tool
 from agent_harness.tools.delegate import DelegateTool
@@ -13,7 +13,7 @@ from agent_harness.tools.python_runner import PythonTool
 from agent_harness.tools.sandbox import BaseSandboxSession
 from agent_harness.tools.todo import TodoTool
 
-DEFAULT_DELEGATOR_INSTRUCTIONS: str = (
+DEFAULT_ORCHESTRATOR_INSTRUCTIONS: str = (
     "You are the Persistent Delegator. Plan with `todo` and delegate all web "
     "research, file parsing, computation, and verification to `delegate_code`.\n"
     "1. Plan & Track: On your first turn, call `todo` to break the question "
@@ -23,7 +23,7 @@ DEFAULT_DELEGATOR_INSTRUCTIONS: str = (
     "2. Delegate Clearly: For each coding, web search, browsing, parsing, or "
     "verification step, call `delegate_code` with a self-contained `goal` "
     "(stating exact outputs/checks needed) and any relevant `context` (file "
-    "paths, URLs, or persisted sandbox variable names). The ephemeral worker "
+    "paths, URLs, or persisted sandbox variable names). The ephemeral subagent "
     "runs Python with built-in `web_search` and `web_browse` against a shared "
     "persistent sandbox and returns only concise verified results.\n"
     "3. Recover & Verify: If a delegated sub-task reports a failure or "
@@ -36,38 +36,38 @@ DEFAULT_DELEGATOR_INSTRUCTIONS: str = (
 )
 
 
-class DelegatorAgent(ToolLoopAgent):
-    """Multi-agent orchestrator that plans with ``todo`` and delegates execution."""
+class OrchestratorAgent(ReActAgent):
+    """Multi-agent orchestrator that plans with ``todo`` and delegates to subagents."""
 
     def __init__(
         self,
         model_client: ModelClient,
         *,
         session: BaseSandboxSession | None = None,
-        worker_tools: Sequence[Tool] | None = None,
+        subagent_tools: Sequence[Tool] | None = None,
         extra_tools: Sequence[Tool] = (),
         instructions: str = "",
         max_iterations: int = 10,
-        worker_max_iterations: int = 8,
+        subagent_max_iterations: int = 8,
         empty_response_retries: int = 2,
     ) -> None:
-        """Configure the Delegator with built-in planning and delegation tools.
+        """Configure the Orchestrator with built-in planning and delegation tools.
 
         Args:
             model_client: Injected model client shared by the orchestrator and
-                its ephemeral workers.
-            session: Stateful sandbox session shared across worker delegations
+                its ephemeral subagents.
+            session: Stateful sandbox session shared across subagent delegations
                 and attachment staging. Defaults to a stateful
                 ``LocalSandboxSession``.
-            worker_tools: Tools exposed to each ephemeral worker. Defaults to
+            subagent_tools: Tools exposed to each ephemeral subagent. Defaults to
                 ``[PythonTool(session=session)]``.
             extra_tools: Optional additional tools exposed directly to the
                 orchestrator (e.g., ``media_reader``, ``audio_transcriber``,
                 ``video_reader``).
             instructions: Optional task- or benchmark-specific instructions
-                appended after the Delegator's built-in architecture prompt.
+                appended after the Orchestrator's built-in architecture prompt.
             max_iterations: Maximum orchestrator turns per task.
-            worker_max_iterations: Maximum turns per delegated worker call.
+            subagent_max_iterations: Maximum turns per delegated subagent call.
             empty_response_retries: Retries on empty COMPLETED responses.
 
         Raises:
@@ -80,19 +80,19 @@ class DelegatorAgent(ToolLoopAgent):
             else LocalSandboxSession(stateful=True, internet=True)
         )
         if not resolved_session.stateful:
-            raise ValueError("DelegatorAgent requires a stateful sandbox session.")
+            raise ValueError("OrchestratorAgent requires a stateful sandbox session.")
         self.session: BaseSandboxSession = resolved_session
 
         self._todo_tool: TodoTool = TodoTool()
-        resolved_worker_tools: list[Tool] = (
-            list(worker_tools)
-            if worker_tools is not None
+        resolved_subagent_tools: list[Tool] = (
+            list(subagent_tools)
+            if subagent_tools is not None
             else [PythonTool(session=self.session)]
         )
         self._delegate_tool: DelegateTool = DelegateTool(
             model_client=model_client,
-            tools=resolved_worker_tools,
-            max_iterations=worker_max_iterations,
+            tools=resolved_subagent_tools,
+            max_iterations=subagent_max_iterations,
             session=self.session,
         )
 
@@ -101,14 +101,14 @@ class DelegatorAgent(ToolLoopAgent):
         for tool in extra_list:
             if isinstance(tool, (TodoTool, DelegateTool)):
                 raise ValueError(
-                    "DelegatorAgent provides todo and delegate_code by default; "
+                    "OrchestratorAgent provides todo and delegate_code by default; "
                     "do not pass them in extra_tools."
                 )
 
         combined_instructions: str = (
-            f"{DEFAULT_DELEGATOR_INSTRUCTIONS}\n\n{instructions.strip()}"
+            f"{DEFAULT_ORCHESTRATOR_INSTRUCTIONS}\n\n{instructions.strip()}"
             if instructions.strip()
-            else DEFAULT_DELEGATOR_INSTRUCTIONS
+            else DEFAULT_ORCHESTRATOR_INSTRUCTIONS
         )
         super().__init__(
             instructions=combined_instructions,

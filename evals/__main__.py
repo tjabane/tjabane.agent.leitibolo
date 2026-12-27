@@ -9,8 +9,11 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from agent_harness.agent import DEFAULT_DELEGATOR_INSTRUCTIONS, Agent
-from agent_harness.agent.loop import compose_loop_instructions
+from agent_harness.agent import (
+    DEFAULT_ORCHESTRATOR_INSTRUCTIONS,
+    Agent,
+    compose_react_instructions,
+)
 from agent_harness.llm import ReasoningEffort
 from agent_harness.llm.usage import TokenUsage
 from evals.config import ModelSettings
@@ -207,8 +210,8 @@ async def run(args: argparse.Namespace) -> int:
         "sandbox": sandbox_backend,
         "max_iterations": args.max_iterations,
         "max_tokens": args.max_tokens,
-        "instructions": compose_loop_instructions(
-            f"{DEFAULT_DELEGATOR_INSTRUCTIONS}\n\n{instructions}"
+        "instructions": compose_react_instructions(
+            f"{DEFAULT_ORCHESTRATOR_INSTRUCTIONS}\n\n{instructions}"
             if delegate
             else instructions,
             args.max_iterations,

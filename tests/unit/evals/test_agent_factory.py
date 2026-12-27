@@ -12,7 +12,7 @@ from evals.config import ModelSettings
 from evals.prompts import GAIA_PROMPT
 
 from agent_harness.agent import AgentResult
-from agent_harness.agent import ToolLoopAgent as Agent
+from agent_harness.agent import ReActAgent as Agent
 from agent_harness.core.messages import ModelMessage
 from agent_harness.library.result import Ok
 from agent_harness.llm import ModelResponse, ReasoningEffort, StopReason

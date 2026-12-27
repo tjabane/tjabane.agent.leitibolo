@@ -1,17 +1,17 @@
-"""Ephemeral execution worker agent for delegated sub-tasks."""
+"""Ephemeral subagent for executing delegated sub-tasks."""
 
 from collections.abc import Sequence
 
-from agent_harness.agent.loop import ToolLoopAgent
+from agent_harness.agent.react import ReActAgent
 from agent_harness.llm import ModelClient
 from agent_harness.tools.base import Tool
 
-DEFAULT_WORKER_INSTRUCTIONS: str = (
-    "You are an ephemeral execution worker handling a single delegated sub-task.\n"
+DEFAULT_SUBAGENT_INSTRUCTIONS: str = (
+    "You are an ephemeral execution subagent handling a single delegated sub-task.\n"
     "1. Execute the requested specification directly using your available tools. "
     "Use Python to fetch, filter, parse, compute, and verify results rather than "
     "guessing.\n"
-    "2. Sandbox variables and files persist across delegationsâ€”reuse existing "
+    "2. Sandbox variables and files persist across delegations—reuse existing "
     "state when referenced and report any new variable names or file paths you "
     "create.\n"
     "3. Return ONLY a concise, verified summary answering the delegated goal "
@@ -20,24 +20,24 @@ DEFAULT_WORKER_INSTRUCTIONS: str = (
 )
 
 
-class CodeWorkerAgent(ToolLoopAgent):
-    """Ephemeral worker that runs one delegated sub-task against a shared sandbox."""
+class SubAgent(ReActAgent):
+    """Ephemeral subagent that runs one delegated sub-task against a shared sandbox."""
 
     def __init__(
         self,
         model_client: ModelClient,
         tools: Sequence[Tool],
         *,
-        instructions: str = DEFAULT_WORKER_INSTRUCTIONS,
+        instructions: str = DEFAULT_SUBAGENT_INSTRUCTIONS,
         max_iterations: int = 8,
         empty_response_retries: int = 2,
     ) -> None:
-        """Configure the worker agent.
+        """Configure the subagent.
 
         Args:
-            model_client: Injected model client for worker turns.
-            tools: Execution tools exposed to the worker.
-            instructions: Worker system instructions.
+            model_client: Injected model client for subagent turns.
+            tools: Execution tools exposed to the subagent.
+            instructions: Subagent system instructions.
             max_iterations: Maximum model turns for a single delegated sub-task.
             empty_response_retries: Retries on empty COMPLETED responses.
 
@@ -45,7 +45,7 @@ class CodeWorkerAgent(ToolLoopAgent):
             ValueError: If ``tools`` is empty or turn/retry limits are invalid.
         """
         if not tools:
-            raise ValueError("CodeWorkerAgent requires at least one tool.")
+            raise ValueError("SubAgent requires at least one tool.")
         super().__init__(
             instructions=instructions,
             model_client=model_client,

@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 from typing import Any
 from unittest.mock import MagicMock, patch
 
-from agent_harness.agent import ToolLoopAgent as Agent
+from agent_harness.agent import ReActAgent as Agent
 from agent_harness.core.messages import ToolCall, ToolResult
 from agent_harness.library.result import Ok, Result
 from agent_harness.llm import ModelClient, ModelRequest, ModelResponse

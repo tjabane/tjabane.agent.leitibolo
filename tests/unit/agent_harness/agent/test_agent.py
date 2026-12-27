@@ -7,9 +7,9 @@ from unittest.mock import AsyncMock, Mock, patch
 from agent_harness.agent import (
     Agent,
     AgentResult,
-    CodeWorkerAgent,
-    DelegatorAgent,
-    ToolLoopAgent,
+    OrchestratorAgent,
+    ReActAgent,
+    SubAgent,
 )
 from agent_harness.core.messages import ModelMessage, ToolCall, ToolResult, UserMessage
 from agent_harness.library.result import Err, Ok, Result
@@ -101,7 +101,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             ),
             Ok(ModelResponse(StopReason.COMPLETED, [ModelMessage("6")])),
         ]
-        agent: ToolLoopAgent = ToolLoopAgent(
+        agent: ReActAgent = ReActAgent(
             "Calculate.", model, [tool], max_iterations=3
         )
         base_instructions: str = agent.instructions
@@ -134,7 +134,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         model.generate.return_value = Ok(
             ModelResponse(StopReason.COMPLETED, [ModelMessage("4")])
         )
-        agent: ToolLoopAgent = ToolLoopAgent("Answer.", model, [], max_iterations=1)
+        agent: ReActAgent = ReActAgent("Answer.", model, [], max_iterations=1)
 
         await agent.run("What is 2 + 2?")
         await agent.run("What is 3 + 1?")
@@ -152,7 +152,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         model.generate.return_value = Ok(
             ModelResponse(StopReason.COMPLETED, [ModelMessage("4")])
         )
-        agent: ToolLoopAgent = ToolLoopAgent(
+        agent: ReActAgent = ReActAgent(
             "Answer the question.", model, [AddTool()], max_iterations=3
         )
 
@@ -173,7 +173,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             ),
             Ok(ModelResponse(StopReason.COMPLETED, [ModelMessage("4")])),
         ]
-        agent: ToolLoopAgent = ToolLoopAgent(
+        agent: ReActAgent = ReActAgent(
             "Answer the question.", model, [tool], max_iterations=2
         )
 
@@ -201,7 +201,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         model_client.generate.return_value = Ok(
             ModelResponse(stop_reason=StopReason.STOP_SEQUENCE, messages=[answer])
         )
-        agent = ToolLoopAgent("Answer the question.", model_client, [tool])
+        agent = ReActAgent("Answer the question.", model_client, [tool])
 
         result = await agent.run("What is 2 + 2?")
 
@@ -219,7 +219,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         model_client.generate.return_value = Ok(
             ModelResponse(stop_reason=StopReason.STOP_SEQUENCE, messages=[])
         )
-        agent = ToolLoopAgent("Answer the question.", model_client, [tool])
+        agent = ReActAgent("Answer the question.", model_client, [tool])
 
         result = await agent.run("What is 2 + 2?")
 
@@ -269,7 +269,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
                         )
                     ),
                 ]
-                agent = ToolLoopAgent("Use the add tool.", model_client, [tool])
+                agent = ReActAgent("Use the add tool.", model_client, [tool])
 
                 result = await agent.run("What is 2 + 2?")
 
@@ -298,7 +298,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
                 )
             ),
         ]
-        agent = ToolLoopAgent("Use the add tool to answer.", model_client, [tool])
+        agent = ReActAgent("Use the add tool to answer.", model_client, [tool])
 
         result = await agent.run("What is 2 + 2?")
 
@@ -321,7 +321,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         model_client.generate.return_value = Ok(
             ModelResponse(stop_reason=StopReason.COMPLETED, messages=[])
         )
-        agent = ToolLoopAgent("Answer the question.", model_client, [tool])
+        agent = ReActAgent("Answer the question.", model_client, [tool])
 
         result = await agent.run("What is 2 + 2?")
 
@@ -347,7 +347,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
                 )
             ),
         ]
-        agent = ToolLoopAgent(
+        agent = ReActAgent(
             "Answer the question.",
             model_client,
             [tool],
@@ -366,7 +366,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         model_client.generate.return_value = Ok(
             ModelResponse(stop_reason=StopReason.TOOL_CALL, messages=[])
         )
-        agent = ToolLoopAgent("Use the add tool.", model_client, [tool])
+        agent = ReActAgent("Use the add tool.", model_client, [tool])
 
         result = await agent.run("What is 2 + 2?")
 
@@ -386,7 +386,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         tool = AddTool()
         model_client = AsyncMock(spec=ModelClient)
         model_client.generate.return_value = Err("TimeoutError: Request timed out")
-        agent = ToolLoopAgent("Answer the question.", model_client, [tool])
+        agent = ReActAgent("Answer the question.", model_client, [tool])
 
         result = await agent.run("What is 2 + 2?")
 
@@ -408,7 +408,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             Ok(ModelResponse(stop_reason=StopReason.TOOL_CALL, messages=[tool_call])),
             Err("ConnectionError: Model unavailable"),
         ]
-        agent = ToolLoopAgent("Use the add tool.", model_client, [tool])
+        agent = ReActAgent("Use the add tool.", model_client, [tool])
 
         result = await agent.run("What is 2 + 2?")
 
@@ -425,7 +425,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(next_request.messages, history)
 
     async def test_run_returns_model_answer_and_records_conversation(self) -> None:
-        agent = ToolLoopAgent(
+        agent = ReActAgent(
             instructions="Answer the question.",
             model_client=FakeModelClient(),
             tools=[],
@@ -442,7 +442,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
     async def test_run_executes_tool_and_records_result(self) -> None:
         tool = AddTool()
         model_client = ToolCallingModelClient()
-        agent = ToolLoopAgent(
+        agent = ReActAgent(
             instructions="Use the add tool to answer the question.",
             model_client=model_client,
             tools=[tool],
@@ -474,7 +474,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             Ok(ModelResponse(stop_reason=StopReason.TOOL_CALL, messages=[tool_call])),
             Ok(ModelResponse(stop_reason=StopReason.COMPLETED, messages=[answer])),
         ]
-        agent = ToolLoopAgent(
+        agent = ReActAgent(
             instructions="Use the add tool to answer the question.",
             model_client=model_client,
             tools=[tool],
@@ -515,7 +515,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             Ok(ModelResponse(stop_reason=StopReason.TOOL_CALL, messages=tool_calls)),
             Ok(ModelResponse(stop_reason=StopReason.COMPLETED, messages=[answer])),
         ]
-        agent = ToolLoopAgent(
+        agent = ReActAgent(
             instructions="Use the tools and report the results.",
             model_client=model_client,
             tools=[tool],
@@ -558,7 +558,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
                 )
             ),
         ]
-        agent = ToolLoopAgent(
+        agent = ReActAgent(
             instructions="Use the add tool for both sums.",
             model_client=model_client,
             tools=[tool],
@@ -595,7 +595,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             Ok(ModelResponse(stop_reason=StopReason.TOOL_CALL, messages=[retry])),
             Ok(ModelResponse(stop_reason=StopReason.COMPLETED, messages=[answer])),
         ]
-        agent = ToolLoopAgent("Correct failed calls and retry.", model_client, [tool])
+        agent = ReActAgent("Correct failed calls and retry.", model_client, [tool])
 
         result = await agent.run("What is 2 + 2?")
 
@@ -626,7 +626,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             Ok(ModelResponse(stop_reason=StopReason.TOOL_CALL, messages=[second_call])),
             Ok(ModelResponse(stop_reason=StopReason.COMPLETED, messages=[answer])),
         ]
-        agent = ToolLoopAgent("Calculate the sum in steps.", model_client, [tool])
+        agent = ReActAgent("Calculate the sum in steps.", model_client, [tool])
 
         result = await agent.run("What is 2 + 2 + 3?")
 
@@ -666,7 +666,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             Ok(ModelResponse(stop_reason=StopReason.TOOL_CALL, messages=tool_calls)),
             Ok(ModelResponse(stop_reason=StopReason.COMPLETED, messages=[answer])),
         ]
-        agent = ToolLoopAgent(
+        agent = ReActAgent(
             "Use both arithmetic tools.", model_client, [add, multiply]
         )
 
@@ -702,7 +702,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             Ok(ModelResponse(stop_reason=StopReason.TOOL_CALL, messages=[tool_call]))
             for tool_call in tool_calls
         ]
-        agent = ToolLoopAgent(
+        agent = ReActAgent(
             "Retry failed calls.", model_client, [tool], max_iterations=3
         )
 
@@ -735,7 +735,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
     async def test_run_sends_empty_successful_tool_output_to_model(self) -> None:
         tool = AddTool()
         model_client = ToolCallingModelClient()
-        agent = ToolLoopAgent("Use the tool.", model_client, [tool])
+        agent = ReActAgent("Use the tool.", model_client, [tool])
 
         with patch.object(tool, "execute", return_value="") as execute:
             result = await agent.run("What is 2 + 2?")
@@ -805,7 +805,7 @@ class DelegatorAndWorkerAgentTests(unittest.IsolatedAsyncioTestCase):
             ),
         ]
         session: LocalSandboxSession = LocalSandboxSession(stateful=True)
-        agent: DelegatorAgent = DelegatorAgent(
+        agent: OrchestratorAgent = OrchestratorAgent(
             model_client=model,
             session=session,
             instructions="Return FINAL ANSWER.",
@@ -822,7 +822,7 @@ class DelegatorAndWorkerAgentTests(unittest.IsolatedAsyncioTestCase):
         result: AgentResult = await agent.run("Compute 21 * 2 in two delegations.")
 
         self.assertEqual(result.result, Ok("FINAL ANSWER: 42"))
-        # Sandbox should be closed after DelegatorAgent.run finishes.
+        # Sandbox should be closed after OrchestratorAgent.run finishes.
         self.assertIsNone(session._local_sandbox)
 
     async def test_code_worker_agent_preserves_shared_sandbox_on_exit(self) -> None:
@@ -835,7 +835,7 @@ class DelegatorAndWorkerAgentTests(unittest.IsolatedAsyncioTestCase):
             pass
         self.assertIsNotNone(session._local_sandbox)
         try:
-            worker: CodeWorkerAgent = CodeWorkerAgent(
+            worker: SubAgent = SubAgent(
                 model_client=model,
                 tools=[AddTool()],
             )

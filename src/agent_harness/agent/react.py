@@ -1,4 +1,4 @@
-"""Reusable model-to-tool execution loop implementing the Agent interface."""
+"""Reusable ReAct model-to-tool execution loop implementing the Agent interface."""
 
 import asyncio
 import inspect
@@ -32,7 +32,7 @@ class _StatefulSession(Protocol):
     def close(self) -> None: ...
 
 
-def compose_loop_instructions(instructions: str, max_iterations: int) -> str:
+def compose_react_instructions(instructions: str, max_iterations: int) -> str:
     """Append turn-budget and verification guidance to base instructions.
 
     Args:
@@ -56,8 +56,8 @@ def compose_loop_instructions(instructions: str, max_iterations: int) -> str:
     )
 
 
-class ToolLoopAgent(Agent):
-    """Single-loop agent that alternates between model turns and tool calls."""
+class ReActAgent(Agent):
+    """Base ReAct agent that alternates between model reasoning and tool calls."""
 
     def __init__(
         self,
@@ -68,7 +68,7 @@ class ToolLoopAgent(Agent):
         *,
         empty_response_retries: int = 0,
     ) -> None:
-        """Configure the loop, tools, turn budget, and retry limits.
+        """Configure the ReAct loop, tools, turn budget, and retry limits.
 
         Args:
             instructions: Base instructions for each task.
@@ -110,7 +110,7 @@ class ToolLoopAgent(Agent):
         Returns:
             Full system instructions used on normal turns.
         """
-        return compose_loop_instructions(instructions, max_iterations)
+        return compose_react_instructions(instructions, max_iterations)
 
     def _final_turn_instructions(self, instructions: str) -> str:
         """Build instructions for the final turn when tools are disabled.
@@ -253,7 +253,7 @@ class ToolLoopAgent(Agent):
         *,
         attachments: Sequence[Path] = (),
     ) -> AgentResult:
-        """Run the model-to-tool execution loop for one task.
+        """Run the ReAct model-to-tool loop for one task.
 
         Args:
             query: User prompt or task specification.

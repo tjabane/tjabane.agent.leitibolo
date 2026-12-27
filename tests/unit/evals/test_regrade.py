@@ -83,7 +83,7 @@ class RegradeTests(unittest.TestCase):
             )
             original: bytes = (source / "results.json").read_bytes()
             original_traces: bytes = (source / "traces.json").read_bytes()
-            with patch("agent_harness.agent.loop.ToolLoopAgent.run") as run:
+            with patch("agent_harness.agent.react.ReActAgent.run") as run:
                 first: Path = regrade_report(source, directory)
                 second: Path = regrade_report(source / "results.json", directory)
             run.assert_not_called()

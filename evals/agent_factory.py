@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
 
-from agent_harness.agent import Agent, DelegatorAgent, ToolLoopAgent
+from agent_harness.agent import Agent, OrchestratorAgent, ReActAgent
 from agent_harness.llm import HuggingFaceModelClient, OpenAIModelClient
 from agent_harness.llm.usage import TokenUsage
 from agent_harness.tools import (
@@ -256,18 +256,18 @@ async def create_agent(
                         for tool in tools
                         if not isinstance(tool, (TodoTool, DelegateTool))
                     ]
-                    yield DelegatorAgent(
+                    yield OrchestratorAgent(
                         model_client=client,
                         session=session,
-                        worker_tools=worker_tools,
+                        subagent_tools=worker_tools,
                         extra_tools=extra_tools,
                         instructions=instructions,
                         max_iterations=max_iterations,
-                        worker_max_iterations=worker_max_iterations,
+                        subagent_max_iterations=worker_max_iterations,
                         empty_response_retries=2,
                     )
                 else:
-                    yield ToolLoopAgent(
+                    yield ReActAgent(
                         instructions=instructions,
                         model_client=client,
                         tools=tools,

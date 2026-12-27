@@ -11,7 +11,7 @@ from unittest.mock import AsyncMock, Mock, patch
 from huggingface_hub import AsyncInferenceClient, ChatCompletionOutput
 from huggingface_hub.errors import HfHubHTTPError, LocalTokenNotFoundError
 
-from agent_harness.agent import ToolLoopAgent as Agent
+from agent_harness.agent import ReActAgent as Agent
 from agent_harness.core.messages import (
     ModelMessage,
     ToolCall,

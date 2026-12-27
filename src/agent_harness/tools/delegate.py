@@ -1,4 +1,4 @@
-"""Delegate self-contained sub-tasks to an ephemeral CodeWorkerAgent."""
+"""Delegate self-contained sub-tasks to an ephemeral SubAgent."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 
 
 class DelegateTool(Tool):
-    """Run a self-contained sub-task in an ephemeral CodeWorkerAgent.
+    """Run a self-contained sub-task in an ephemeral SubAgent.
 
     Follows CodeDelegator's Ephemeral-Persistent State Separation (EPSS): the
     worker agent gets a fresh context per call (shielding the parent Delegator
@@ -166,34 +166,34 @@ class DelegateTool(Tool):
                 raise ValueError("Context must be nonempty text when provided.")
             query = f"{query}\n\nContext:\n{context_arg.strip()}"
 
-        from agent_harness.agent.worker import (
-            DEFAULT_WORKER_INSTRUCTIONS,
-            CodeWorkerAgent,
+        from agent_harness.agent.subagent import (
+            DEFAULT_SUBAGENT_INSTRUCTIONS,
+            SubAgent,
         )
 
         parent_active: tuple[Context, str] | None = ACTIVE_CALL.get()
-        worker: CodeWorkerAgent = CodeWorkerAgent(
+        subagent: SubAgent = SubAgent(
             instructions=(
                 self._instructions
                 if self._instructions is not None
-                else DEFAULT_WORKER_INSTRUCTIONS
+                else DEFAULT_SUBAGENT_INSTRUCTIONS
             ),
             model_client=self._model_client,
             tools=self._tools,
             max_iterations=self._max_iterations,
         )
-        worker_result: AgentResult = await worker.run(query=query)
+        subagent_result: AgentResult = await subagent.run(query=query)
 
         if parent_active is not None:
             parent_context: Context
             parent_call_id: str
             parent_context, parent_call_id = parent_active
             event: Event
-            for event in worker_result.context.events:
+            for event in subagent_result.context.events:
                 parent_context.add_event(event.message, parent_call_id=parent_call_id)
 
-        if isinstance(worker_result.result, Err):
+        if isinstance(subagent_result.result, Err):
             raise RuntimeError(
-                f"Delegated sub-task failed: {worker_result.result.error}"
+                f"Delegated sub-task failed: {subagent_result.result.error}"
             )
-        return worker_result.result.value
+        return subagent_result.result.value
