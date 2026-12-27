@@ -5,7 +5,7 @@ import math
 import operator
 from collections.abc import Callable
 
-from agent_harness.agent.tool import Tool, ToolDefinition
+from agent_harness.tools.base import Tool, ToolDefinition
 
 _OPERATORS = {
     ast.Add: operator.add,

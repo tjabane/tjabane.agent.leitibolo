@@ -8,6 +8,44 @@ for reviewing both successful and unsuccessful runs.
 Proposed structure: dataset → agent execution → scoring → report.
 The evaluation runner executes our agent, then uses DeepEval to grade its outputs.
 
+## Visual spreadsheet capabilities evaluation (Q10 & Q28)
+
+Run the 2 Level 1 visual spreadsheet tasks (`Q10` and `Q28` — cell fill-color
+grid puzzles excluded from the 42-task non-visual cohort) with `--spreadsheets`:
+
+```powershell
+# Q10 and Q28 using the B06 configuration (run_python + web_search, high reasoning, 15 turns)
+uv run --env-file .env python -X utf8 -m evals --spreadsheets --b04 --model google/gemma-4-31B-it --reasoning-effort high --max-tokens 8192 --max-iterations 15 --concurrency 2 --output-dir .runs/spreadsheets
+```
+
+Local cached `.xlsx` paths are resolved automatically and uploaded to the E2B
+sandbox when using `--b03`, `--b04`, or `--b09`.
+
+## B09 Python bridge
+
+Run the non-visual Level 1 comparison with B06 from the repository root.
+
+```powershell
+uv run --env-file .env python -X utf8 -m evals --b09 --model google/gemma-4-31B-it --reasoning-effort high --max-tokens 8192 --max-iterations 15 --concurrency 5 --output-dir .runs/b09
+```
+
+The model sees only `run_python`. Inside the question's persistent E2B
+session, `web_search(query, max_results=5)` returns a dictionary with a
+`results` list of titles, URLs and content. `web_browse(url)` returns a
+dictionary with `title`, `source_url` and readable HTML `text`. Print the
+evidence needed for the next turn. A failed host call raises `RuntimeError`.
+
+The host reads framed requests from streamed stdout, runs the cached and
+audited tools and writes JSON replies to per-request files in the sandbox.
+Only the host needs provider credentials. Each cell has 60 seconds including
+web calls. Each helper waits up to 40 seconds for a reply. As in B06,
+direct sandbox internet traffic bypasses the host cache and audit.
+
+In `traces.json`, nested calls and results carry the outer `parent_call_id`.
+They count toward tool usage and repeat detection. Filter for calls without
+a parent to measure model-facing calls. The model receives the outer Python
+observation only. Attachments use the standard verified sandbox upload.
+
 ## Paired web baselines
 
 Track hypotheses and decisions in the [research notebook](HYPOTHESES.md).

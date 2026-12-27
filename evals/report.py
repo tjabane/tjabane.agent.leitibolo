@@ -9,6 +9,7 @@ from typing import Any
 from uuid import uuid4
 
 from .evaluator import EvalResult
+from .redundancy import annotate
 from .scoring import scoring_metadata
 from .view import render_viewer
 
@@ -98,6 +99,7 @@ def save_results(
         "summary": summary,
         "results": rows,
     }
+    annotate(report, {"traces": traces})
     # Serialize before creating files, so invalid metadata leaves no partial run.
     report_json = json.dumps(report, ensure_ascii=False, indent=2)
     traces_json = json.dumps(

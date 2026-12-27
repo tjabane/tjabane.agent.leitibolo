@@ -17,7 +17,7 @@ from evals.compare_web import compare, load_arm
 from evals.gaia import GaiaTask
 from evals.observations import Audit, EvaluationCache, ObservedTool, reason, replay
 
-from agent_harness.agent.messages import ModelMessage, ToolCall
+from agent_harness.core.messages import ModelMessage, ToolCall
 from agent_harness.library.result import Ok
 from agent_harness.llm import ModelResponse, StopReason
 from agent_harness.tools import WebBrowseTool

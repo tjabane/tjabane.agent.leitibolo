@@ -4,12 +4,18 @@ import unittest
 from typing import Any
 from unittest.mock import AsyncMock, Mock, patch
 
-from agent_harness.agent.agent import Agent, AgentResult
-from agent_harness.agent.messages import ModelMessage, ToolCall, ToolResult, UserMessage
-from agent_harness.agent.policy import AgentPolicy
-from agent_harness.agent.tool import Tool, ToolDefinition
+from agent_harness.agent import (
+    Agent,
+    AgentResult,
+    OrchestratorAgent,
+    ReActAgent,
+    SubAgent,
+)
+from agent_harness.core.messages import ModelMessage, ToolCall, ToolResult, UserMessage
 from agent_harness.library.result import Err, Ok, Result
 from agent_harness.llm import ModelClient, ModelRequest, ModelResponse, StopReason
+from agent_harness.tools import LocalSandboxSession
+from agent_harness.tools.base import Tool, ToolDefinition
 
 
 class FakeModelClient(ModelClient):
@@ -95,7 +101,9 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             ),
             Ok(ModelResponse(StopReason.COMPLETED, [ModelMessage("6")])),
         ]
-        agent: Agent = Agent("Calculate.", model, [tool], max_iterations=3)
+        agent: ReActAgent = ReActAgent(
+            "Calculate.", model, [tool], max_iterations=3
+        )
         base_instructions: str = agent.instructions
 
         result: AgentResult = await agent.run("Calculate the sums.")
@@ -107,6 +115,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(requests[0].instructions, base_instructions)
         self.assertEqual(requests[1].instructions, base_instructions)
         self.assertIn("This is your final model turn", requests[2].instructions)
+        self.assertIn("tools are disabled", requests[2].instructions)
         self.assertIn(
             "Return your best supported final answer", requests[2].instructions
         )
@@ -116,7 +125,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(agent.instructions, base_instructions)
         self.assertEqual(requests[2].tools, [tool.definition])
-        self.assertEqual(requests[2].tool_choice, "auto")
+        self.assertEqual(requests[2].tool_choice, "none")
         self.assertEqual(len(tool.calls), 3)
         self.assertEqual(result.result, Ok("6"))
 
@@ -125,7 +134,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         model.generate.return_value = Ok(
             ModelResponse(StopReason.COMPLETED, [ModelMessage("4")])
         )
-        agent: Agent = Agent("Answer.", model, [], max_iterations=1)
+        agent: ReActAgent = ReActAgent("Answer.", model, [], max_iterations=1)
 
         await agent.run("What is 2 + 2?")
         await agent.run("What is 3 + 1?")
@@ -143,7 +152,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         model.generate.return_value = Ok(
             ModelResponse(StopReason.COMPLETED, [ModelMessage("4")])
         )
-        agent: Agent = Agent(
+        agent: ReActAgent = ReActAgent(
             "Answer the question.", model, [AddTool()], max_iterations=3
         )
 
@@ -156,9 +165,6 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
     async def test_instructions_and_tools_remain_available_on_every_turn(self) -> None:
         tool: AddTool = AddTool()
         model: AsyncMock = AsyncMock(spec=ModelClient)
-        policy: Mock = Mock(spec=AgentPolicy)
-        policy.amend_instructions.return_value = "Policy-amended instructions."
-        policy.final_turn_instructions.return_value = "Policy final-turn instructions."
         model.generate.side_effect = [
             Ok(
                 ModelResponse(
@@ -167,11 +173,8 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             ),
             Ok(ModelResponse(StopReason.COMPLETED, [ModelMessage("4")])),
         ]
-        agent: Agent = Agent(
-            "Answer the question.", model, [tool], max_iterations=2, policy=policy
-        )
-        policy.amend_instructions.assert_called_once_with(
-            instructions="Answer the question.", max_iterations=2
+        agent: ReActAgent = ReActAgent(
+            "Answer the question.", model, [tool], max_iterations=2
         )
 
         result: AgentResult = await agent.run("What is 2 + 2?")
@@ -180,17 +183,16 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         requests: list[ModelRequest] = [
             call.args[0] for call in model.generate.await_args_list
         ]
-        self.assertEqual(requests[0].instructions, "Policy-amended instructions.")
-        self.assertEqual(requests[1].instructions, "Policy final-turn instructions.")
+        self.assertEqual(requests[0].instructions, agent.instructions)
+        self.assertIn("This is your final model turn", requests[1].instructions)
+        self.assertIn("tools are disabled", requests[1].instructions)
         request: ModelRequest
-        for request in requests:
+        for index, request in enumerate(requests):
             self.assertEqual(request.tools, [tool.definition])
-            self.assertEqual(request.tool_choice, "auto")
+            self.assertEqual(
+                request.tool_choice, "none" if index == len(requests) - 1 else "auto"
+            )
         self.assertEqual(tool.calls, [{"a": 2, "b": 2}])
-        policy.amend_instructions.assert_called_once()
-        policy.final_turn_instructions.assert_called_once_with(
-            "Policy-amended instructions."
-        )
 
     async def test_run_accepts_stop_sequence_answer(self) -> None:
         tool = AddTool()
@@ -199,7 +201,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         model_client.generate.return_value = Ok(
             ModelResponse(stop_reason=StopReason.STOP_SEQUENCE, messages=[answer])
         )
-        agent = Agent("Answer the question.", model_client, [tool])
+        agent = ReActAgent("Answer the question.", model_client, [tool])
 
         result = await agent.run("What is 2 + 2?")
 
@@ -217,7 +219,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         model_client.generate.return_value = Ok(
             ModelResponse(stop_reason=StopReason.STOP_SEQUENCE, messages=[])
         )
-        agent = Agent("Answer the question.", model_client, [tool])
+        agent = ReActAgent("Answer the question.", model_client, [tool])
 
         result = await agent.run("What is 2 + 2?")
 
@@ -267,7 +269,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
                         )
                     ),
                 ]
-                agent = Agent("Use the add tool.", model_client, [tool])
+                agent = ReActAgent("Use the add tool.", model_client, [tool])
 
                 result = await agent.run("What is 2 + 2?")
 
@@ -296,7 +298,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
                 )
             ),
         ]
-        agent = Agent("Use the add tool to answer.", model_client, [tool])
+        agent = ReActAgent("Use the add tool to answer.", model_client, [tool])
 
         result = await agent.run("What is 2 + 2?")
 
@@ -319,7 +321,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         model_client.generate.return_value = Ok(
             ModelResponse(stop_reason=StopReason.COMPLETED, messages=[])
         )
-        agent = Agent("Answer the question.", model_client, [tool])
+        agent = ReActAgent("Answer the question.", model_client, [tool])
 
         result = await agent.run("What is 2 + 2?")
 
@@ -333,13 +335,38 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(tool.calls, [])
 
+    async def test_run_retries_empty_completed_response_when_configured(self) -> None:
+        tool = AddTool()
+        model_client = AsyncMock(spec=ModelClient)
+        model_client.generate.side_effect = [
+            Ok(ModelResponse(stop_reason=StopReason.COMPLETED, messages=[])),
+            Ok(
+                ModelResponse(
+                    stop_reason=StopReason.COMPLETED,
+                    messages=[ModelMessage(content="4")],
+                )
+            ),
+        ]
+        agent = ReActAgent(
+            "Answer the question.",
+            model_client,
+            [tool],
+            max_iterations=3,
+            empty_response_retries=2,
+        )
+
+        result = await agent.run("What is 2 + 2?")
+
+        self.assertEqual(model_client.generate.await_count, 2)
+        self.assertEqual(result.result, Ok("4"))
+
     async def test_run_rejects_tool_call_response_without_tool_calls(self) -> None:
         tool = AddTool()
         model_client = AsyncMock(spec=ModelClient)
         model_client.generate.return_value = Ok(
             ModelResponse(stop_reason=StopReason.TOOL_CALL, messages=[])
         )
-        agent = Agent("Use the add tool.", model_client, [tool])
+        agent = ReActAgent("Use the add tool.", model_client, [tool])
 
         result = await agent.run("What is 2 + 2?")
 
@@ -359,7 +386,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         tool = AddTool()
         model_client = AsyncMock(spec=ModelClient)
         model_client.generate.return_value = Err("TimeoutError: Request timed out")
-        agent = Agent("Answer the question.", model_client, [tool])
+        agent = ReActAgent("Answer the question.", model_client, [tool])
 
         result = await agent.run("What is 2 + 2?")
 
@@ -381,7 +408,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             Ok(ModelResponse(stop_reason=StopReason.TOOL_CALL, messages=[tool_call])),
             Err("ConnectionError: Model unavailable"),
         ]
-        agent = Agent("Use the add tool.", model_client, [tool])
+        agent = ReActAgent("Use the add tool.", model_client, [tool])
 
         result = await agent.run("What is 2 + 2?")
 
@@ -398,7 +425,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(next_request.messages, history)
 
     async def test_run_returns_model_answer_and_records_conversation(self) -> None:
-        agent = Agent(
+        agent = ReActAgent(
             instructions="Answer the question.",
             model_client=FakeModelClient(),
             tools=[],
@@ -415,7 +442,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
     async def test_run_executes_tool_and_records_result(self) -> None:
         tool = AddTool()
         model_client = ToolCallingModelClient()
-        agent = Agent(
+        agent = ReActAgent(
             instructions="Use the add tool to answer the question.",
             model_client=model_client,
             tools=[tool],
@@ -447,7 +474,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             Ok(ModelResponse(stop_reason=StopReason.TOOL_CALL, messages=[tool_call])),
             Ok(ModelResponse(stop_reason=StopReason.COMPLETED, messages=[answer])),
         ]
-        agent = Agent(
+        agent = ReActAgent(
             instructions="Use the add tool to answer the question.",
             model_client=model_client,
             tools=[tool],
@@ -488,7 +515,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             Ok(ModelResponse(stop_reason=StopReason.TOOL_CALL, messages=tool_calls)),
             Ok(ModelResponse(stop_reason=StopReason.COMPLETED, messages=[answer])),
         ]
-        agent = Agent(
+        agent = ReActAgent(
             instructions="Use the tools and report the results.",
             model_client=model_client,
             tools=[tool],
@@ -531,7 +558,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
                 )
             ),
         ]
-        agent = Agent(
+        agent = ReActAgent(
             instructions="Use the add tool for both sums.",
             model_client=model_client,
             tools=[tool],
@@ -568,7 +595,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             Ok(ModelResponse(stop_reason=StopReason.TOOL_CALL, messages=[retry])),
             Ok(ModelResponse(stop_reason=StopReason.COMPLETED, messages=[answer])),
         ]
-        agent = Agent("Correct failed calls and retry.", model_client, [tool])
+        agent = ReActAgent("Correct failed calls and retry.", model_client, [tool])
 
         result = await agent.run("What is 2 + 2?")
 
@@ -599,7 +626,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             Ok(ModelResponse(stop_reason=StopReason.TOOL_CALL, messages=[second_call])),
             Ok(ModelResponse(stop_reason=StopReason.COMPLETED, messages=[answer])),
         ]
-        agent = Agent("Calculate the sum in steps.", model_client, [tool])
+        agent = ReActAgent("Calculate the sum in steps.", model_client, [tool])
 
         result = await agent.run("What is 2 + 2 + 3?")
 
@@ -639,7 +666,9 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             Ok(ModelResponse(stop_reason=StopReason.TOOL_CALL, messages=tool_calls)),
             Ok(ModelResponse(stop_reason=StopReason.COMPLETED, messages=[answer])),
         ]
-        agent = Agent("Use both arithmetic tools.", model_client, [add, multiply])
+        agent = ReActAgent(
+            "Use both arithmetic tools.", model_client, [add, multiply]
+        )
 
         result = await agent.run("Multiply and add 3 and 5.")
 
@@ -673,7 +702,9 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             Ok(ModelResponse(stop_reason=StopReason.TOOL_CALL, messages=[tool_call]))
             for tool_call in tool_calls
         ]
-        agent = Agent("Retry failed calls.", model_client, [tool], max_iterations=3)
+        agent = ReActAgent(
+            "Retry failed calls.", model_client, [tool], max_iterations=3
+        )
 
         result = await agent.run("What is 2 + 2?")
 
@@ -692,7 +723,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             else:
                 self.assertEqual(call.args[0].instructions, agent.instructions)
             self.assertEqual(call.args[0].tools, [tool.definition])
-            self.assertEqual(call.args[0].tool_choice, "auto")
+            self.assertEqual(call.args[0].tool_choice, "none" if index == 2 else "auto")
             history.extend(
                 [
                     tool_calls[index],
@@ -704,7 +735,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
     async def test_run_sends_empty_successful_tool_output_to_model(self) -> None:
         tool = AddTool()
         model_client = ToolCallingModelClient()
-        agent = Agent("Use the tool.", model_client, [tool])
+        agent = ReActAgent("Use the tool.", model_client, [tool])
 
         with patch.object(tool, "execute", return_value="") as execute:
             result = await agent.run("What is 2 + 2?")
@@ -720,6 +751,99 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([event.message for event in result.context.events], history)
         self.assertEqual(len(model_client.requests), 2)
         self.assertEqual(model_client.requests[1].messages, history[:-1])
+
+
+class DelegatorAndWorkerAgentTests(unittest.IsolatedAsyncioTestCase):
+    async def test_delegator_wires_default_tools_and_preserves_sandbox(
+        self,
+    ) -> None:
+        model: AsyncMock = AsyncMock(spec=ModelClient)
+        model.generate.side_effect = [
+            Ok(
+                ModelResponse(
+                    StopReason.TOOL_CALL,
+                    [
+                        ToolCall(
+                            "d1",
+                            "delegate_code",
+                            {"goal": "Set x = 21 in Python"},
+                        )
+                    ],
+                )
+            ),
+            Ok(
+                ModelResponse(
+                    StopReason.TOOL_CALL,
+                    [ToolCall("p1", "run_python", {"code": "x = 21\nprint(x)"})],
+                )
+            ),
+            Ok(ModelResponse(StopReason.COMPLETED, [ModelMessage("Stored x=21")])),
+            Ok(
+                ModelResponse(
+                    StopReason.TOOL_CALL,
+                    [
+                        ToolCall(
+                            "d2",
+                            "delegate_code",
+                            {"goal": "Print x * 2 from Python"},
+                        )
+                    ],
+                )
+            ),
+            Ok(
+                ModelResponse(
+                    StopReason.TOOL_CALL,
+                    [ToolCall("p2", "run_python", {"code": "print(x * 2)"})],
+                )
+            ),
+            Ok(ModelResponse(StopReason.COMPLETED, [ModelMessage("42")])),
+            Ok(
+                ModelResponse(
+                    StopReason.COMPLETED,
+                    [ModelMessage("FINAL ANSWER: 42")],
+                )
+            ),
+        ]
+        session: LocalSandboxSession = LocalSandboxSession(stateful=True)
+        agent: OrchestratorAgent = OrchestratorAgent(
+            model_client=model,
+            session=session,
+            instructions="Return FINAL ANSWER.",
+        )
+
+        self.assertIsInstance(agent, Agent)
+        self.assertEqual(
+            [tool.definition.name for tool in agent.tools],
+            ["todo", "delegate_code"],
+        )
+        self.assertIn("Persistent Delegator", agent.instructions)
+        self.assertIn("Return FINAL ANSWER.", agent.instructions)
+
+        result: AgentResult = await agent.run("Compute 21 * 2 in two delegations.")
+
+        self.assertEqual(result.result, Ok("FINAL ANSWER: 42"))
+        # Sandbox should be closed after OrchestratorAgent.run finishes.
+        self.assertIsNone(session._local_sandbox)
+
+    async def test_code_worker_agent_preserves_shared_sandbox_on_exit(self) -> None:
+        model: AsyncMock = AsyncMock(spec=ModelClient)
+        model.generate.return_value = Ok(
+            ModelResponse(StopReason.COMPLETED, [ModelMessage("done")])
+        )
+        session: LocalSandboxSession = LocalSandboxSession(stateful=True)
+        with session.acquire():
+            pass
+        self.assertIsNotNone(session._local_sandbox)
+        try:
+            worker: SubAgent = SubAgent(
+                model_client=model,
+                tools=[AddTool()],
+            )
+            result: AgentResult = await worker.run("Quick check")
+            self.assertEqual(result.result, Ok("done"))
+            self.assertIsNotNone(session._local_sandbox)
+        finally:
+            session.close()
 
 
 if __name__ == "__main__":

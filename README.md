@@ -336,3 +336,112 @@ on the first ten Level 1 questions without attachments:
 ```powershell
 uv run --env-file .env python -m evals --model google/gemma-4-31B-it --top-n 10 --exclude-attachments
 ```
+
+## Experiment with Python in E2B
+
+Set `E2B_API_KEY` in `.env` and start a REPL with `uv run --env-file .env python`.
+Try these calls individually.
+
+```python
+from agent_harness.tools import PythonTool
+
+runner: PythonTool = PythonTool()
+print(runner.execute("squares = [i**2 for i in range(5)]\nprint(squares)\nsum(squares)"))
+print(runner.execute("sum(squares)"))  # NameError in a fresh sandbox
+```
+
+Add `run_python` to the eval CLI's `--tools` list to let the model use it.
+Each call sends the snippet to E2B and may incur charges. Keep secrets out of
+snippets. Standalone calls and regular evaluations default to offline sandboxes.
+Project files are not mounted.
+Standalone calls have a 20-second timeout and the sandbox expires after 60 seconds
+if cleanup fails. Long text observations retain the first and last 4,000
+characters. Images and generated files are not returned.
+
+### Ask the agent a question
+
+From the project root, run a single question with `run_python` and `run_shell` enabled.
+Omit the question to enter it interactively.
+
+The playground enables outbound internet access so generated Python can
+download public datasets directly. Keep sensitive data out of prompts and code.
+The playground starts one E2B sandbox on the first tool call. Variables,
+imports, functions and temporary files persist across calls for that question.
+Use `/home/user` to exchange files between Python and Bash. Each Bash call
+starts a new process, so shell variables and working directory changes do
+not persist. Shell output includes the exit status, stdout and stderr.
+Each call has a 20-second timeout. The sandbox closes when the run ends and
+has a five-minute lifetime limit. A new question starts fresh. To replay
+saved snippets, run them in order with Bash and a persistent Python kernel
+in the same sandbox. Standalone
+`PythonTool()` and regular evaluations still use a fresh sandbox per call.
+
+```powershell
+uv run --env-file .env python -X utf8 -m evals.play "Create a list of squares from 1 through 10. In a second call, sum the saved list."
+```
+
+Edit [the default system prompt](evals/play/python_prompt.txt) or pass
+`--system-prompt .\my-prompt.txt` to use another UTF-8 file. The agent
+appends its usual turn budget and verification instructions. After the run,
+the terminal shows each Python call, its output, and the answer.
+
+The runner uses `MODEL_NAME` if set. Otherwise it uses `google/gemma-4-31B-it`
+with `HF_TOKEN`, or `gpt-5-mini` with `OPENAI_API_KEY` for
+`MODEL_PROVIDER=openai`. Model and sandbox usage may incur charges.
+
+Each completed playground run prints the path to an offline viewer under
+`.runs/play/<run_id>/trace.html`. Open it to inspect the system prompt,
+expanded Python and Bash calls, outputs and final answer. The same directory contains
+`trace.json` and the exact snippets in `code/step_01.sh`, `code/step_02.py`,
+and so on. Runs without tool calls leave the code folder empty. Traces
+include your question and tool data in plain text. Review before sharing.
+
+To open the latest trace in PowerShell, run
+
+```powershell
+Get-ChildItem .runs/play -Recurse -Filter trace.html |
+    Sort-Object LastWriteTime -Descending |
+    Select-Object -First 1 |
+    Invoke-Item
+```
+
+### Tracking redundant tool calls
+
+New GAIA and playground reports include `tool_redundancy` per question and
+for the run. The viewer shows potential repeats and one-based event numbers.
+To inspect an older run without changing it or calling a model, use
+`uv run python -m evals.redundancy PATH_TO_RUN_DIRECTORY`.
+
+The rate divides flagged calls by all tool calls in recorded traces.
+Missing traces are excluded and a zero denominator yields a null rate.
+Within a question, a flag requires the same tool, matching arguments and
+identical successful output. Python and math use syntax trees to ignore
+formatting and redundant parentheses. Tool errors, nonzero Bash exits and
+recognizable Python exceptions do not qualify. Review flags for intentional
+verification or side effects. Different snippets that repeat a download
+can escape detection. Flags do not affect grading.
+### B03 with Tavily and stateful Python
+
+Run the same non-visual cohort with two tools using
+
+```powershell
+uv run --env-file .env python -X utf8 -m evals --b03 --model google/gemma-4-31B-it --output-dir .runs/b03
+```
+
+Use the model and dataset credentials from the standard evaluation plus
+`TAVILY_API_KEY` and `E2B_API_KEY`. This run uses paid services. B03 selects
+`web_search` and `run_python` automatically. Each question gets a separate
+internet-enabled E2B environment when needed. The harness copies the current
+attachment into `/home/user`, checks the uploaded bytes, and supplies only
+the sandbox path to the agent. The environment closes after that question.
+The controlled web filter covers Tavily results. Direct Python network
+requests bypass that filter, so review traces before counting accepted answers.
+
+### B04 with code-first instructions
+
+Run `uv run --env-file .env python -X utf8 -m evals --b04 --output-dir .runs/b04`
+to use B03's two tools and sandbox settings with the editable `B04_PREFIX` in
+[evals/prompts.py](evals/prompts.py). The prefix comes before the original GAIA
+instructions. The agent appends its normal turn budget and verification policy.
+The report records the combined instructions in `metadata.instructions`.
+Use `--b03` for the same setup without the prefix.

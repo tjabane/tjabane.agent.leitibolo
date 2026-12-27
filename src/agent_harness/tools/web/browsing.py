@@ -9,7 +9,7 @@ import requests
 import validators
 from bs4 import BeautifulSoup, Tag
 
-from agent_harness.agent.tool import Tool, ToolDefinition
+from agent_harness.tools.base import Tool, ToolDefinition
 from agent_harness.tools.web_search_cache import WebSearchCache
 
 

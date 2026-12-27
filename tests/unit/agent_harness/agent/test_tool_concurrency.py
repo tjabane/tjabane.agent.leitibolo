@@ -5,11 +5,12 @@ import threading
 import unittest
 from unittest.mock import AsyncMock
 
-from agent_harness.agent.agent import Agent, AgentResult
-from agent_harness.agent.messages import ModelMessage, ToolCall, ToolResult
-from agent_harness.agent.tool import Tool, ToolDefinition
+from agent_harness.agent import AgentResult
+from agent_harness.agent import ReActAgent as Agent
+from agent_harness.core.messages import ModelMessage, ToolCall, ToolResult
 from agent_harness.library.result import Ok
 from agent_harness.llm import ModelClient, ModelResponse, StopReason
+from agent_harness.tools.base import Tool, ToolDefinition
 
 
 class BlockingTool(Tool):

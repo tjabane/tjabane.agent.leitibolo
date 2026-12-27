@@ -1,3 +1,5 @@
+"""Base Tool interface and tool schema definition."""
+
 from abc import ABC, abstractmethod
 from collections.abc import Awaitable
 from dataclasses import dataclass
@@ -6,12 +8,16 @@ from typing import Any
 
 @dataclass(frozen=True)
 class ToolDefinition:
+    """Model-facing schema describing a callable tool."""
+
     name: str
     description: str
     parameters: dict[str, Any]
 
 
 class Tool(ABC):
+    """Contract implemented by all tools exposed to agents."""
+
     @property
     @abstractmethod
     def definition(self) -> ToolDefinition: ...

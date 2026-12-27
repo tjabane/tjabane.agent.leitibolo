@@ -2,7 +2,7 @@
 
 import unittest
 
-from agent_harness.agent.messages import ToolResult
+from agent_harness.core.messages import ToolResult
 from agent_harness.library.result import Err, Ok
 
 

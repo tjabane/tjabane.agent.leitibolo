@@ -2,7 +2,7 @@
 
 from abc import ABC, abstractmethod
 
-from agent_harness.agent.messages import ModelMessage, ToolCall
+from agent_harness.core.messages import ModelMessage, ToolCall
 from agent_harness.library.result import Err, Ok, Result
 
 from ..types import ImageRequest, ModelRequest, ModelResponse, StopReason

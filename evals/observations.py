@@ -10,7 +10,7 @@ from threading import Lock
 from typing import Any
 from urllib.parse import unquote
 
-from agent_harness.agent.tool import Tool, ToolDefinition
+from agent_harness.tools.base import Tool, ToolDefinition
 from agent_harness.tools.web_search_cache import WebSearchCache
 
 CURRENT_TASK: ContextVar[str] = ContextVar("evaluation_task", default="")

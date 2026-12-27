@@ -8,7 +8,7 @@ from typing import Any
 from openai import AsyncOpenAI
 from openai.types.chat import ChatCompletion
 
-from agent_harness.agent.messages import ModelMessage, ToolCall, ToolResult, UserMessage
+from agent_harness.core.messages import ModelMessage, ToolCall, ToolResult, UserMessage
 from agent_harness.library.result import Err, Ok, Result
 
 from ..types import (
@@ -166,7 +166,10 @@ class OpenAIModelClient(ModelClient):
                                 {"type": "text", "text": request.prompt},
                                 {
                                     "type": "image_url",
-                                    "image_url": {"url": request.data_url},
+                                    "image_url": {
+                                        "url": request.data_url,
+                                        "detail": "high",
+                                    },
                                 },
                             ],
                         }

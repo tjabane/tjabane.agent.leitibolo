@@ -11,8 +11,9 @@ from evals.agent_factory import create_agent
 from evals.config import ModelSettings
 from evals.prompts import GAIA_PROMPT
 
-from agent_harness.agent.agent import Agent, AgentResult
-from agent_harness.agent.messages import ModelMessage
+from agent_harness.agent import AgentResult
+from agent_harness.agent import ReActAgent as Agent
+from agent_harness.core.messages import ModelMessage
 from agent_harness.library.result import Ok
 from agent_harness.llm import ModelResponse, ReasoningEffort, StopReason
 from agent_harness.tools import ExaSearchTool, WebSearchTool

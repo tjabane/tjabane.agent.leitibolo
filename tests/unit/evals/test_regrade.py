@@ -14,9 +14,9 @@ from evals.regrade import regrade_report
 from evals.report import save_results
 from evals.scoring import scoring_metadata
 
-from agent_harness.agent.agent import AgentResult
-from agent_harness.agent.context import Context
-from agent_harness.agent.messages import ModelMessage
+from agent_harness.agent import AgentResult
+from agent_harness.core.context import Context
+from agent_harness.core.messages import ModelMessage
 from agent_harness.library.result import Err, Ok
 
 
@@ -83,7 +83,7 @@ class RegradeTests(unittest.TestCase):
             )
             original: bytes = (source / "results.json").read_bytes()
             original_traces: bytes = (source / "traces.json").read_bytes()
-            with patch("agent_harness.agent.agent.Agent.run") as run:
+            with patch("agent_harness.agent.react.ReActAgent.run") as run:
                 first: Path = regrade_report(source, directory)
                 second: Path = regrade_report(source / "results.json", directory)
             run.assert_not_called()
