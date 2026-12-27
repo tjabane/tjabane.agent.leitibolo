@@ -2,7 +2,14 @@
 
 from .base import Tool, ToolDefinition
 from .delegate import DelegateTool
-from .media import AudioTranscriberTool, ImageReaderTool, VideoReaderTool
+from .media import (
+    GeminiMediaProvider,
+    MediaInput,
+    MediaKind,
+    MediaProvider,
+    MediaTool,
+    OpenAIMediaProvider,
+)
 from .sandbox import (
     BaseSandboxSession,
     BridgePythonTool,
@@ -16,12 +23,16 @@ from .todo import TodoItem, TodoTool
 from .web import WebSearchCache, WebSearchTool
 
 __all__: list[str] = [
-    "AudioTranscriberTool",
     "BaseSandboxSession",
     "BridgePythonTool",
     "DelegateTool",
-    "ImageReaderTool",
+    "GeminiMediaProvider",
     "LocalSandboxSession",
+    "MediaInput",
+    "MediaKind",
+    "MediaProvider",
+    "MediaTool",
+    "OpenAIMediaProvider",
     "PythonTool",
     "SandboxSession",
     "SandboxTool",
@@ -30,7 +41,6 @@ __all__: list[str] = [
     "TodoTool",
     "Tool",
     "ToolDefinition",
-    "VideoReaderTool",
     "WebSearchCache",
     "WebSearchTool",
 ]

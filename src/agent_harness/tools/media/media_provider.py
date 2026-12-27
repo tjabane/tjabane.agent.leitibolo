@@ -1,8 +1,61 @@
-"""Shared local/sandbox file reading and sanitized provider error formatting."""
+"""Core abstractions and I/O helpers for multimodal media inspection."""
 
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
 
-from agent_harness.tools.sandbox.base import BaseSandboxSession
+from agent_harness.tools.sandbox import BaseSandboxSession
+
+
+class MediaKind(StrEnum):
+    """Supported media modalities for ``MediaTool``."""
+
+    IMAGE = "image"
+    AUDIO = "audio"
+    VIDEO = "video"
+
+
+@dataclass(frozen=True)
+class MediaInput:
+    """Normalized media payload passed to a ``MediaProvider``."""
+
+    kind: MediaKind
+    prompt: str
+    data: bytes | None = None
+    mime_type: str | None = None
+    filename: str | None = None
+    url: str | None = None
+    language: str | None = None
+    start_offset: float | None = None
+    end_offset: float | None = None
+    fps: float | None = None
+
+
+class MediaProvider(ABC):
+    """Contract implemented by multimodal backends (e.g. Gemini, OpenAI)."""
+
+    @property
+    @abstractmethod
+    def supported_kinds(self) -> frozenset[MediaKind]:
+        """Return the set of ``MediaKind`` modalities this provider handles."""
+        ...
+
+    @abstractmethod
+    async def inspect(self, media: MediaInput) -> str:
+        """Analyze or transcribe a normalized media input and return text.
+
+        Args:
+            media: Validated media payload (bytes or URL) and prompt.
+
+        Returns:
+            Nonempty model response text.
+
+        Raises:
+            ValueError: If the modality, input fields, or credentials are invalid.
+            RuntimeError: If the provider request fails or returns empty text.
+        """
+        ...
 
 
 def read_file_bytes(
@@ -48,7 +101,7 @@ def format_api_error(action: str, error: Exception) -> str:
     """Format a sanitized provider error including any HTTP status code.
 
     Args:
-        action: Human-readable action description (e.g. ``"Audio transcription"``).
+        action: Human-readable action description (e.g. ``"Media analysis"``).
         error: Exception raised by the provider SDK.
 
     Returns:

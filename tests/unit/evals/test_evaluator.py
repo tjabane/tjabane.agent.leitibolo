@@ -14,7 +14,7 @@ from agent_harness.agent import ReActAgent as Agent
 from agent_harness.core.messages import ModelMessage, ToolCall, UserMessage
 from agent_harness.library.result import Err, Ok
 from agent_harness.llm import ModelClient, ModelRequest, ModelResponse, StopReason
-from agent_harness.tools import AudioTranscriberTool
+from agent_harness.tools import GeminiMediaProvider, MediaTool
 
 
 def task(**changes) -> GaiaTask:
@@ -38,7 +38,7 @@ class EvaluatorTests(unittest.IsolatedAsyncioTestCase):
         with TemporaryDirectory() as directory:
             attachment: Path = Path(directory) / "clip.mp3"
             attachment.touch()
-            self.agent.tools.append(AudioTranscriberTool())
+            self.agent.tools.append(MediaTool(GeminiMediaProvider()))
             self.client.generate.return_value = Ok(
                 ModelResponse(StopReason.COMPLETED, [ModelMessage("4")])
             )

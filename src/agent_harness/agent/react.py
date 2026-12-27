@@ -16,9 +16,7 @@ from agent_harness.llm import ModelClient, ModelRequest, StopReason
 from agent_harness.llm.types import ModelResponse
 from agent_harness.tools.base import Tool
 
-_ATTACHMENT_READER_TOOLS: frozenset[str] = frozenset(
-    {"media_reader", "audio_transcriber", "video_reader"}
-)
+_ATTACHMENT_READER_TOOLS: frozenset[str] = frozenset({"media_reader"})
 
 
 @runtime_checkable

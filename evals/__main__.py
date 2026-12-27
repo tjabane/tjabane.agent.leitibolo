@@ -16,6 +16,11 @@ from agent_harness.agent import (
 )
 from agent_harness.llm import ReasoningEffort
 from agent_harness.llm.usage import TokenUsage
+from agent_harness.tools import (
+    GeminiMediaProvider,
+    MediaProvider,
+    OpenAIMediaProvider,
+)
 from evals.config import ModelSettings
 
 from .agent_factory import create_agent
@@ -57,9 +62,9 @@ async def run(args: argparse.Namespace) -> int:
     sandbox_backend: str = getattr(args, "sandbox", "local")
     audio: bool = getattr(args, "audio", False)
     video: bool = getattr(args, "video", False)
-    vision_model: str | None = getattr(args, "vision_model", None)
-    vision_provider: str | None = getattr(args, "vision_provider", None)
-    with_vision: bool = getattr(args, "with_vision", False) or bool(vision_model)
+    media_provider_name: str = getattr(args, "media_provider", "gemini") or "gemini"
+    media_model: str | None = getattr(args, "media_model", None)
+    with_media: bool = getattr(args, "with_media", False) or bool(media_model)
     with_todo: bool = (
         getattr(args, "with_todo", False) or delegate or "todo" in (args.tools or [])
     )
@@ -72,23 +77,19 @@ async def run(args: argparse.Namespace) -> int:
     if delegate:
         instructions = GAIA_PROMPT
         args.tools = ["todo", "delegate_code"]
-        if with_vision:
+        if with_media or audio or video:
             args.tools.append("media_reader")
-        if audio:
-            args.tools.append("audio_transcriber")
-        if video:
-            args.tools.append("video_reader")
     elif b09:
         instructions = f"{B09_PREFIX}\n\n{GAIA_PROMPT}"
         args.tools = ["run_python"]
     elif use_sandbox:
         args.tools = ["web_search", "run_python"]
-        if with_vision:
+        if with_media:
             args.tools.append("media_reader")
         if with_todo:
             args.tools.append("todo")
     else:
-        if with_vision and "media_reader" not in args.tools:
+        if with_media and "media_reader" not in args.tools:
             args.tools = [*args.tools, "media_reader"]
         if with_todo and "todo" not in args.tools:
             args.tools = [*args.tools, "todo"]
@@ -111,17 +112,20 @@ async def run(args: argparse.Namespace) -> int:
             reasoning_effort=getattr(args, "reasoning_effort", None),
         )
     model: str = args.model or settings.model
-    vision_settings: ModelSettings | None = None
-    if vision_model:
-        resolved_vision_provider: str = vision_provider or "openai"
-        vision_settings = ModelSettings(
-            model=vision_model,
-            provider=resolved_vision_provider,
-            token=os.environ.get(
-                "OPENAI_API_KEY" if resolved_vision_provider == "openai" else "HF_TOKEN"
+    media_provider: MediaProvider | None = None
+    if "media_reader" in args.tools:
+        if media_provider_name == "openai":
+            media_provider = (
+                OpenAIMediaProvider(vision_model=media_model)
+                if media_model
+                else OpenAIMediaProvider()
             )
-            or None,
-        )
+        else:
+            media_provider = (
+                GeminiMediaProvider(model=media_model)
+                if media_model
+                else GeminiMediaProvider()
+            )
     non_visual: bool = getattr(args, "non_visual", False)
     spreadsheets: bool = getattr(args, "spreadsheets", False)
     web_visual: bool = getattr(args, "web_visual", False)
@@ -197,10 +201,10 @@ async def run(args: argparse.Namespace) -> int:
         "images": images,
         "audio": audio,
         "video": video,
-        "with_vision": with_vision,
+        "with_media": with_media,
         "with_todo": with_todo,
-        "vision_model": vision_settings.model if vision_settings else None,
-        "vision_provider": vision_settings.provider if vision_settings else None,
+        "media_provider": media_provider_name if media_provider is not None else None,
+        "media_model": media_model,
         "tools": args.tools,
         "b03": b03,
         "b04": b04,
@@ -243,7 +247,7 @@ async def run(args: argparse.Namespace) -> int:
             max_tokens=args.max_tokens,
             audit=audit,
             usage=usage,
-            vision_settings=vision_settings,
+            media_provider=media_provider,
         )
 
     def checkpoint(index: int, result: EvalResult) -> None:
@@ -462,17 +466,19 @@ def main() -> None:
         help="DeepEval concurrency with an optional semantic judge (default: 1).",
     )
     parser.add_argument(
-        "--with-vision",
+        "--with-media",
         action="store_true",
-        help="Enable the host media_reader tool alongside the selected preset/tools.",
+        help="Enable the unified media_reader tool alongside the selected preset.",
     )
     parser.add_argument(
-        "--vision-model",
-        help="Override model used by media_reader (implies --with-vision).",
+        "--media-provider",
+        choices=("gemini", "openai"),
+        default="gemini",
+        help="Provider backend for media_reader (default: gemini).",
     )
     parser.add_argument(
-        "--vision-provider",
-        help="Provider for --vision-model (default: openai).",
+        "--media-model",
+        help="Override model used by media_reader (implies --with-media).",
     )
     parser.add_argument(
         "--with-todo",
@@ -487,8 +493,6 @@ def main() -> None:
             "run_shell",
             "web_search",
             "media_reader",
-            "audio_transcriber",
-            "video_reader",
             "delegate_code",
             "todo",
         ),
@@ -497,7 +501,7 @@ def main() -> None:
     args: argparse.Namespace = parser.parse_args()
     if (args.b03 or args.b04 or args.b09 or args.delegate) and args.tools is not None:
         parser.error("The selected experiment already defines its tools.")
-    if args.b09 and (args.with_vision or args.vision_model or args.with_todo):
+    if args.b09 and (args.with_media or args.media_model or args.with_todo):
         parser.error(
             "--b09 exposes only run_python and cannot combine extra host tools."
         )
@@ -533,9 +537,9 @@ def main() -> None:
         args.top_n = 5
     if args.tools is None:
         if args.audio:
-            args.tools = ["run_python", "todo", "audio_transcriber"]
+            args.tools = ["run_python", "todo", "media_reader"]
         elif args.video:
-            args.tools = ["web_search", "run_python", "todo", "video_reader"]
+            args.tools = ["web_search", "run_python", "todo", "media_reader"]
         else:
             args.tools = ["web_search", "run_python"]
             if args.images:

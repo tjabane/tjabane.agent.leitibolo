@@ -312,8 +312,8 @@ class EvalsCliTests(unittest.TestCase):
             main()
         self.assertEqual(raised.exception.code, 2)
 
-    def test_images_and_with_vision_cli_wiring(self) -> None:
-        """Select Q17/Q22 with --images and attach media_reader via --with-vision."""
+    def test_images_and_with_media_cli_wiring(self) -> None:
+        """Select Q17/Q22 with --images and attach media_reader via --with-media."""
         task: GaiaTask = GaiaTask(
             "cca530fc-4052-43b2-b130-b30968d8aa44",
             "Review the chess position.",
@@ -340,7 +340,7 @@ class EvalsCliTests(unittest.TestCase):
                     "evals",
                     "--images",
                     "--b04",
-                    "--with-vision",
+                    "--with-media",
                     "--output-dir",
                     directory,
                 ],
@@ -364,19 +364,20 @@ class EvalsCliTests(unittest.TestCase):
             )
             metadata: dict[str, object] = report["metadata"]  # type: ignore[assignment]
             self.assertTrue(metadata["images"])
-            self.assertTrue(metadata["with_vision"])
+            self.assertTrue(metadata["with_media"])
+            self.assertEqual(metadata["media_provider"], "gemini")
             self.assertFalse(metadata["non_visual"])
 
         with (
-            patch("sys.argv", ["evals", "--b09", "--with-vision"]),
+            patch("sys.argv", ["evals", "--b09", "--with-media"]),
             redirect_stderr(io.StringIO()),
             self.assertRaises(SystemExit) as raised,
         ):
             main()
         self.assertEqual(raised.exception.code, 2)
 
-    def test_vision_model_uses_separate_openai_client(self) -> None:
-        """Pass --vision-model to a dedicated OpenAI client for media_reader."""
+    def test_media_provider_openai_option_records_metadata(self) -> None:
+        """Pass --media-provider openai and --media-model to MediaTool."""
         task: GaiaTask = GaiaTask(
             "cca530fc-4052-43b2-b130-b30968d8aa44",
             "Review the chess position.",
@@ -391,8 +392,6 @@ class EvalsCliTests(unittest.TestCase):
         main_client.generate.return_value = Ok(
             ModelResponse(StopReason.COMPLETED, [ModelMessage("FINAL ANSWER: Rd5")])
         )
-        vision_client: AsyncMock = AsyncMock()
-        vision_client.__aenter__.return_value = vision_client
         directory: str
         with (
             TemporaryDirectory() as directory,
@@ -410,7 +409,9 @@ class EvalsCliTests(unittest.TestCase):
                     "evals",
                     "--images",
                     "--b04",
-                    "--vision-model",
+                    "--media-provider",
+                    "openai",
+                    "--media-model",
                     "gpt-5",
                     "--output-dir",
                     directory,
@@ -420,23 +421,22 @@ class EvalsCliTests(unittest.TestCase):
             patch(
                 "evals.agent_factory.HuggingFaceModelClient", return_value=main_client
             ),
-            patch(
-                "evals.agent_factory.OpenAIModelClient", return_value=vision_client
-            ) as openai_cls,
             redirect_stdout(io.StringIO()),
         ):
             with self.assertRaises(SystemExit) as exit_result:
                 main()
             self.assertEqual(exit_result.exception.code, 0)
-            openai_cls.assert_called_once()
-            self.assertEqual(openai_cls.call_args.kwargs["model"], "gpt-5")
-            vision_client.__aexit__.assert_awaited_once()
+            request: ModelRequest = main_client.generate.await_args.args[0]
+            self.assertEqual(
+                [t.name for t in request.tools],
+                ["web_search", "run_python", "media_reader"],
+            )
             report_path: Path = next(Path(directory).glob("*/results.json"))
             metadata: dict[str, object] = json.loads(
                 report_path.read_text(encoding="utf-8")
             )["metadata"]
-            self.assertEqual(metadata["vision_model"], "gpt-5")
-            self.assertEqual(metadata["vision_provider"], "openai")
+            self.assertEqual(metadata["media_model"], "gpt-5")
+            self.assertEqual(metadata["media_provider"], "openai")
 
     def test_with_todo_enables_tool_and_prepends_prompt(self) -> None:
         """Attach todo tool and prepend TODO_PREFIX when --with-todo is passed."""
@@ -517,7 +517,7 @@ class EvalsCliTests(unittest.TestCase):
             request: ModelRequest = client.generate.await_args.args[0]
             self.assertEqual(
                 [t.name for t in request.tools],
-                ["run_python", "todo", "audio_transcriber"],
+                ["run_python", "todo", "media_reader"],
             )
             self.assertTrue(request.instructions.startswith(CODE_TODO_PREFIX))
             report_path: Path = next(Path(directory).glob("*/results.json"))
@@ -528,9 +528,7 @@ class EvalsCliTests(unittest.TestCase):
             self.assertFalse(metadata["non_visual"])
             self.assertEqual(metadata["model"], "gpt-5.4-mini")
             self.assertEqual(metadata["provider"], "openai")
-            self.assertEqual(
-                metadata["tools"], ["run_python", "todo", "audio_transcriber"]
-            )
+            self.assertEqual(metadata["tools"], ["run_python", "todo", "media_reader"])
 
     def test_video_cohort_uses_openai_gpt54_mini_and_video_tools(self) -> None:
         """Run video tasks with web_search, run_python, todo, video_reader."""
@@ -575,7 +573,7 @@ class EvalsCliTests(unittest.TestCase):
             request: ModelRequest = client.generate.await_args.args[0]
             self.assertEqual(
                 [t.name for t in request.tools],
-                ["web_search", "run_python", "todo", "video_reader"],
+                ["web_search", "run_python", "todo", "media_reader"],
             )
             self.assertTrue(request.instructions.startswith(CODE_TODO_PREFIX))
             report_path: Path = next(Path(directory).glob("*/results.json"))
@@ -588,7 +586,7 @@ class EvalsCliTests(unittest.TestCase):
             self.assertEqual(metadata["provider"], "openai")
             self.assertEqual(
                 metadata["tools"],
-                ["web_search", "run_python", "todo", "video_reader"],
+                ["web_search", "run_python", "todo", "media_reader"],
             )
 
     def test_delegate_preset_wires_delegator_prompt_and_tools(self) -> None:

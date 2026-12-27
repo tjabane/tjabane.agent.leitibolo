@@ -1,11 +1,14 @@
-"""Multimodal perception tools for images, audio, and video."""
+"""Unified multimodal media tool and pluggable providers."""
 
-from .audio import AudioTranscriberTool
-from .image import ImageReaderTool
-from .video import VideoReaderTool
+from .media_provider import MediaInput, MediaKind, MediaProvider
+from .media_tool import MediaTool
+from .providers import GeminiMediaProvider, OpenAIMediaProvider
 
 __all__: list[str] = [
-    "AudioTranscriberTool",
-    "ImageReaderTool",
-    "VideoReaderTool",
+    "GeminiMediaProvider",
+    "MediaInput",
+    "MediaKind",
+    "MediaProvider",
+    "MediaTool",
+    "OpenAIMediaProvider",
 ]
