@@ -37,7 +37,9 @@ For a simple question with enough evidence, answer directly."""
 
 B04_PREFIX: str = _CODE_FIRST.format(
     web_guidance="Use web_search to find sources. Its results appear in the "
-    "conversation. Pass\nrelevant URLs or values explicitly into Python."
+    "conversation. When search snippets are incomplete or you need to verify "
+    "details from a webpage or document, fetch and inspect the URL directly in "
+    "run_python (for example with requests and BeautifulSoup)."
 )
 
 B09_PREFIX: str = _CODE_FIRST.format(

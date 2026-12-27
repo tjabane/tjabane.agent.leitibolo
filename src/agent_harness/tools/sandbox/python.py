@@ -74,7 +74,10 @@ class PythonTool(SandboxTool):
             else "Each call starts fresh. Include all inputs and imports. "
         )
         network: str = (
-            "Internet access enabled." if self.session.internet else "No internet."
+            "Internet access enabled (fetch and parse webpages, APIs, or files "
+            "with requests, BeautifulSoup, or urllib)."
+            if self.session.internet
+            else "No internet."
         )
         return ToolDefinition(
             name="run_python",
