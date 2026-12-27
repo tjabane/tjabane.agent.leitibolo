@@ -42,8 +42,8 @@ B04_PREFIX: str = _CODE_FIRST.format(
 
 B09_PREFIX: str = _CODE_FIRST.format(
     web_guidance="Inside run_python, call web_search(query, max_results=5) for a "
-    "dict with a 'results' list of dicts (title, url, content). Call web_browse(url) "
-    "for a dict with title, source_url and text. Print relevant evidence.",
+    "dict with a 'results' list of dicts (title, url, content). Print relevant "
+    "evidence.",
 )
 
 TODO_PREFIX: str = (

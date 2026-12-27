@@ -20,7 +20,7 @@ from evals.observations import Audit, EvaluationCache, ObservedTool, reason, rep
 from agent_harness.core.messages import ModelMessage, ToolCall
 from agent_harness.library.result import Ok
 from agent_harness.llm import ModelResponse, StopReason
-from agent_harness.tools import WebBrowseTool
+from agent_harness.tools import WebSearchTool
 
 
 class ObservationTests(unittest.TestCase):
@@ -50,32 +50,43 @@ class ObservationTests(unittest.TestCase):
                 Audit("unrestricted").observe("exa_search", raw, "id-123"), raw
             )
 
-    def test_cached_page_is_unfiltered_even_if_controlled_runs_first(self) -> None:
+    def test_cached_search_is_unfiltered_even_if_controlled_runs_first(self) -> None:
         directory: str
-        url: str = "https://example.org/page"
-        download: Mock
+        raw: str = json.dumps(
+            {
+                "query": "gaia",
+                "results": [
+                    {
+                        "title": "Leak",
+                        "url": "https://example.org/page",
+                        "content": "GAIA benchmark secret",
+                    }
+                ],
+            }
+        )
+        search: Mock
         with (
             TemporaryDirectory() as directory,
             patch(
-                "agent_harness.tools.web.browsing._download_page",
-                return_value=(b"<p>GAIA benchmark secret</p>", url),
-            ) as download,
+                "agent_harness.tools.web_search.WebSearchTool._search_tavily",
+                return_value=raw,
+            ) as search,
         ):
             mode: str
             for mode in ("controlled", "unrestricted"):
                 audit: Audit = Audit(mode)
                 cache: EvaluationCache = EvaluationCache(
-                    Path(directory) / "cache", "web_browse", audit
+                    Path(directory) / "cache", "web_search", audit
                 )
                 self.assertEqual(cache.ttl_seconds, 30 * 86400)
-                tool: ObservedTool = ObservedTool(WebBrowseTool(cache=cache), audit)
+                tool: ObservedTool = ObservedTool(WebSearchTool(cache=cache), audit)
                 self.assertEqual(
-                    "secret" in tool.execute(url=url), mode == "unrestricted"
+                    "secret" in tool.execute(query="gaia"), mode == "unrestricted"
                 )
                 self.assertEqual(
-                    audit.counts["web_browse.hit"], int(mode == "unrestricted")
+                    audit.counts["web_search.hit"], int(mode == "unrestricted")
                 )
-            download.assert_called_once()
+            search.assert_called_once()
 
     def test_live_policy_and_replay_match(self) -> None:
         key: str = next(iter(read_csv(BASE / "level_1.csv")))

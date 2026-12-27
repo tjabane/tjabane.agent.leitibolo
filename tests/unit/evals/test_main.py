@@ -84,7 +84,7 @@ class EvalsCliTests(unittest.TestCase):
         self.assertEqual(runner.await_args.args[0].web_mode, "controlled")
         self.assertEqual(
             runner.await_args.args[0].tools,
-            ["web_search", "run_python", "web_browse"],
+            ["web_search", "run_python"],
         )
 
     def test_explicit_mixed_cohort_and_unrestricted_mode(self) -> None:
@@ -113,19 +113,6 @@ class EvalsCliTests(unittest.TestCase):
             ):
                 main()
             self.assertEqual(raised.exception.code, 2)
-
-    def test_exa_search_option_reaches_runner(self) -> None:
-        runner: AsyncMock
-        with (
-            patch("sys.argv", ["evals", "--tools", "todo", "exa_search"]),
-            patch(
-                "evals.__main__.run", new_callable=AsyncMock, return_value=0
-            ) as runner,
-            self.assertRaises(SystemExit) as raised,
-        ):
-            main()
-        self.assertEqual(raised.exception.code, 0)
-        self.assertEqual(runner.await_args.args[0].tools, ["todo", "exa_search"])
 
     def test_entry_point_uses_explicit_model_without_environment_model(self):
         task = GaiaTask.from_row(
@@ -242,7 +229,7 @@ class EvalsCliTests(unittest.TestCase):
         self.assertIsNone(parsed.top_n)
         self.assertEqual(
             parsed.tools,
-            ["web_search", "run_python", "web_browse"],
+            ["web_search", "run_python"],
         )
 
         with (

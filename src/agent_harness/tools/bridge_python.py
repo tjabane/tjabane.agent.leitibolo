@@ -38,9 +38,6 @@ def _host_web(name: str, arguments: dict) -> dict:
 
 def web_search(query: str, max_results: int = 5) -> dict:
     return _host_web("web_search", dict(query=query, max_results=max_results))
-
-def web_browse(url: str) -> dict:
-    return _host_web("web_browse", dict(url=url))
 """
 
 
@@ -65,8 +62,7 @@ class BridgePythonTool(PythonTool):
         return replace(
             base,
             description=base.description
-            + " Built-ins: web_search(query, max_results=5) and web_browse(url) "
-            "return dictionaries.",
+            + " Built-in: web_search(query, max_results=5) returns a dictionary.",
         )
 
     def _dispatch(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
@@ -129,7 +125,7 @@ class BridgePythonTool(PythonTool):
                     not isinstance(key, str)
                     or len(key) != 32
                     or any(c not in "0123456789abcdef" for c in key)
-                    or name not in ("web_search", "web_browse")
+                    or name != "web_search"
                     or not isinstance(args, dict)
                 ):
                     continue

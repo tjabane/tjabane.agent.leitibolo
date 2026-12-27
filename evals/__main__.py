@@ -486,8 +486,6 @@ def main() -> None:
             "run_python",
             "run_shell",
             "web_search",
-            "exa_search",
-            "web_browse",
             "media_reader",
             "audio_transcriber",
             "video_reader",
@@ -540,8 +538,6 @@ def main() -> None:
             args.tools = ["web_search", "run_python", "todo", "video_reader"]
         else:
             args.tools = ["web_search", "run_python"]
-            if args.non_visual or args.spreadsheets or args.web_visual or args.images:
-                args.tools.append("web_browse")
             if args.images:
                 args.tools.append("media_reader")
     try:

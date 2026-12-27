@@ -14,7 +14,6 @@ from agent_harness.tools import (
     BaseSandboxSession,
     BridgePythonTool,
     DelegateTool,
-    ExaSearchTool,
     ImageReaderTool,
     LocalSandboxSession,
     PythonTool,
@@ -22,7 +21,6 @@ from agent_harness.tools import (
     ShellTool,
     TodoTool,
     VideoReaderTool,
-    WebBrowseTool,
     WebSearchTool,
 )
 from agent_harness.tools.base import Tool
@@ -145,8 +143,6 @@ async def create_agent(
         "run_python": PythonTool,
         "run_shell": ShellTool,
         "web_search": WebSearchTool,
-        "exa_search": ExaSearchTool,
-        "web_browse": WebBrowseTool,
         "media_reader": ImageReaderTool,
         "audio_transcriber": AudioTranscriberTool,
         "video_reader": VideoReaderTool,
@@ -175,7 +171,7 @@ async def create_agent(
     nested: dict[str, Tool] = {}
     needs_media_reader: bool = False
     needs_delegate: bool = delegate
-    for name in ["web_search", "web_browse"] if (bridge or delegate) else []:
+    for name in ["web_search"] if (bridge or delegate) else []:
         cache: EvaluationCache | None = (
             EvaluationCache(web_search_cache_path, name, audit)
             if web_search_cache_path is not None
