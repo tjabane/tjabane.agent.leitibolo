@@ -6,15 +6,17 @@ import json
 import re
 from collections.abc import Awaitable, Sequence
 from contextvars import Token
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, Protocol, runtime_checkable
 
 from agent_harness.agent.base import Agent, AgentResult
-from agent_harness.core.context import ACTIVE_CALL, Context
+from agent_harness.core.context import ACTIVE_CALL, Context, Event
 from agent_harness.core.messages import ModelMessage, ToolCall, ToolResult, UserMessage
 from agent_harness.library.result import Err, Ok, Result
 from agent_harness.llm import ModelClient, ModelRequest, StopReason
 from agent_harness.llm.types import ModelResponse
+from agent_harness.sessions import Session, SessionStore
 from agent_harness.tools.base import Tool
 
 _ATTACHMENT_READER_TOOLS: frozenset[str] = frozenset({"media_reader"})
@@ -67,6 +69,7 @@ class ReActAgent(Agent):
         max_iterations: int = 10,
         *,
         empty_response_retries: int = 0,
+        session_store: SessionStore | None = None,
     ) -> None:
         """Configure the ReAct loop, tools, turn budget, and retry limits.
 
@@ -77,6 +80,8 @@ class ReActAgent(Agent):
             max_iterations: Maximum model turns per task.
             empty_response_retries: Bounded retries when a COMPLETED response
                 contains no model message.
+            session_store: Optional async store used to load and save
+                conversation history when ``session_id`` is passed to ``run()``.
 
         Raises:
             ValueError: If ``max_iterations`` is not positive or
@@ -90,6 +95,7 @@ class ReActAgent(Agent):
         self.tools: list[Tool] = list(tools)
         self.max_iterations: int = max_iterations
         self.empty_response_retries: int = empty_response_retries
+        self.session_store: SessionStore | None = session_store
         self._instructions: str = self._compose_instructions(
             instructions=instructions,
             max_iterations=max_iterations,
@@ -244,24 +250,58 @@ class ReActAgent(Agent):
         if session is not None:
             await asyncio.to_thread(session.close)
 
+    @staticmethod
+    def _has_dangling_tool_call(context: Context) -> bool:
+        """Return whether the last top-level event is an unanswered ``ToolCall``.
+
+        Args:
+            context: Active run context to inspect.
+
+        Returns:
+            ``True`` if persisting ``context`` would leave an unpaired tool call.
+        """
+        event: Event
+        for event in reversed(context.events):
+            if event.parent_call_id is None:
+                return isinstance(event.message, ToolCall)
+        return False
+
     async def run(
         self,
         query: str,
         *,
         attachments: Sequence[Path] = (),
+        session_id: str | None = None,
     ) -> AgentResult:
-        """Run the ReAct model-to-tool loop for one task.
+        """Run the ReAct model-to-tool loop for one task turn.
 
         Args:
             query: User prompt or task specification.
             attachments: Optional local file paths attached to this task.
+            session_id: Optional session identifier used to load and persist
+                conversation history via ``self.session_store``.
 
         Returns:
             ``AgentResult`` with the final outcome and recorded ``Context``.
+
+        Raises:
+            ValueError: If ``session_id`` is provided without a configured
+                ``session_store``.
         """
+        if session_id is not None and self.session_store is None:
+            raise ValueError("session_id requires a configured session_store.")
+
+        session: Session | None = None
+        context: Context | None = None
+        initial_event_count: int = 0
         try:
             prepared_query: str = await self._prepare_run(query, attachments)
-            context: Context = Context()
+            if session_id is not None and self.session_store is not None:
+                session = await self.session_store.get_or_create(session_id)
+                context = Context(events=session.events)
+            else:
+                context = Context()
+            initial_event_count = len(context.events)
             context.add_event(message=UserMessage(content=prepared_query))
             retries_used: int = 0
             iteration: int
@@ -377,6 +417,16 @@ class ReActAgent(Agent):
                 context=context,
             )
         finally:
+            if (
+                session is not None
+                and self.session_store is not None
+                and context is not None
+                and len(context.events) > initial_event_count + 1
+                and not self._has_dangling_tool_call(context)
+            ):
+                session.events = list(context.events)
+                session.updated_at = datetime.now(UTC)
+                await self.session_store.save(session)
             await self._cleanup_run()
 
     async def _execute_tool_calls(

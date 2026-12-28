@@ -23,6 +23,9 @@ dependencies = [
     "google-genai>=3.12.0",
 ]
 
+[project.scripts]
+agent-harness = "agent_harness.cli:main"
+
 [dependency-groups]
 dev = ["ruff>=0.14.0"]
 

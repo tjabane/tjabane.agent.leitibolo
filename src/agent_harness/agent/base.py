@@ -32,12 +32,15 @@ class Agent(ABC):
         query: str,
         *,
         attachments: Sequence[Path] = (),
+        session_id: str | None = None,
     ) -> AgentResult:
-        """Execute one self-contained task and return its result and trace.
+        """Execute one task turn and return its result and trace.
 
         Args:
             query: User prompt or task specification.
             attachments: Optional local file paths attached to this task.
+            session_id: Optional session identifier used to load and persist
+                conversation history through the agent's ``SessionStore``.
 
         Returns:
             ``AgentResult`` containing ``Ok(answer)`` or ``Err(reason)`` and

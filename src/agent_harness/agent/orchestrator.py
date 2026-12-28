@@ -7,6 +7,7 @@ from pathlib import Path
 from agent_harness.agent.delegate import DelegateTool
 from agent_harness.agent.react import ReActAgent
 from agent_harness.llm import ModelClient
+from agent_harness.sessions import SessionStore
 from agent_harness.tools.base import Tool
 from agent_harness.tools.planning import ThinkTool, TodoTool
 from agent_harness.tools.sandbox import (
@@ -55,6 +56,7 @@ class OrchestratorAgent(ReActAgent):
         max_iterations: int = 10,
         subagent_max_iterations: int = 8,
         empty_response_retries: int = 2,
+        session_store: SessionStore | None = None,
     ) -> None:
         """Configure the Orchestrator with built-in planning and delegation tools.
 
@@ -74,6 +76,8 @@ class OrchestratorAgent(ReActAgent):
             max_iterations: Maximum orchestrator turns per task.
             subagent_max_iterations: Maximum turns per delegated subagent call.
             empty_response_retries: Retries on empty COMPLETED responses.
+            session_store: Optional async store for persisting conversation
+                sessions across runs.
 
         Raises:
             ValueError: If ``session`` is not stateful or if ``extra_tools``
@@ -127,6 +131,7 @@ class OrchestratorAgent(ReActAgent):
             ],
             max_iterations=max_iterations,
             empty_response_retries=empty_response_retries,
+            session_store=session_store,
         )
 
     async def _prepare_run(
