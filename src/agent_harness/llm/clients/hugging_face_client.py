@@ -148,9 +148,12 @@ class HuggingFaceModelClient(ModelClient):
                     options["extra_body"] = {
                         "reasoning_effort": self._reasoning_effort.value
                     }
+                effective_tools: list[dict[str, Any]] | None = (
+                    None if tool_choice == "none" else (tools or None)
+                )
                 response: ChatCompletionOutput = await self._client.chat_completion(
                     messages=messages,
-                    tools=tools or None,
+                    tools=effective_tools,
                     max_tokens=self._max_tokens,
                     **options,
                 )
@@ -244,18 +247,35 @@ def _serialize_messages(request: ModelRequest) -> list[dict[str, Any]]:
 
 
 def _normalize_response(response: ChatCompletionOutput) -> ModelResponse:
+    """Normalize finish reasons, text, and function calls from Hugging Face.
+
+    Args:
+        response: SDK chat completion output.
+
+    Returns:
+        Provider-independent model response.
+
+    Raises:
+        ValueError: If no choice exists or response/tool fields are invalid.
+    """
     if not response.choices:
         raise ValueError("Hugging Face response contained no choices.")
-    choice = response.choices[0]
-    stop_reason = _STOP_REASONS.get(choice.finish_reason, StopReason.UNKNOWN)
+    choice: Any = response.choices[0]
+    stop_reason: StopReason = _STOP_REASONS.get(
+        choice.finish_reason, StopReason.UNKNOWN
+    )
     messages: list[ModelMessage | ToolCall] = []
     if choice.message.content is not None:
         if not isinstance(choice.message.content, str):
             raise ValueError("Expected text content in Hugging Face response.")
         messages.append(ModelMessage(content=choice.message.content))
+    raw_calls: list[Any] = list(choice.message.tool_calls or [])
+    if stop_reason == StopReason.COMPLETED and raw_calls:
+        stop_reason = StopReason.TOOL_CALL
     if stop_reason == StopReason.TOOL_CALL:
-        for call in choice.message.tool_calls or []:
-            arguments = call.function.arguments
+        call: Any
+        for call in raw_calls:
+            arguments: Any = call.function.arguments
             if isinstance(arguments, str):
                 arguments = json.loads(arguments)
             if not isinstance(arguments, dict):

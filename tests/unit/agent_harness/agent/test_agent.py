@@ -351,7 +351,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             "Answer the question.",
             model_client,
             [tool],
-            max_iterations=3,
+            max_iterations=1,
             empty_response_retries=2,
         )
 
@@ -359,6 +359,73 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(model_client.generate.await_count, 2)
         self.assertEqual(result.result, Ok("4"))
+        retry_request: ModelRequest = model_client.generate.await_args_list[1].args[0]
+        self.assertIn("empty", retry_request.instructions.lower())
+
+    async def test_run_retries_malformed_json_tool_call_error(self) -> None:
+        tool: AddTool = AddTool()
+        model_client: AsyncMock = AsyncMock(spec=ModelClient)
+        model_client.generate.side_effect = [
+            Err("JSONDecodeError: Unterminated string starting at: line 1 column 13"),
+            Ok(
+                ModelResponse(
+                    stop_reason=StopReason.COMPLETED,
+                    messages=[ModelMessage(content="4")],
+                )
+            ),
+        ]
+        agent: ReActAgent = ReActAgent(
+            "Answer the question.",
+            model_client,
+            [tool],
+            max_iterations=2,
+            empty_response_retries=2,
+        )
+
+        result: AgentResult = await agent.run("What is 2 + 2?")
+
+        self.assertEqual(model_client.generate.await_count, 2)
+        self.assertEqual(result.result, Ok("4"))
+        retry_request: ModelRequest = model_client.generate.await_args_list[1].args[0]
+        self.assertIn("malformed JSON", retry_request.instructions)
+
+    async def test_run_retries_final_turn_raw_tool_call_leak(self) -> None:
+        tool: AddTool = AddTool()
+        model_client: AsyncMock = AsyncMock(spec=ModelClient)
+        model_client.generate.side_effect = [
+            Ok(
+                ModelResponse(
+                    stop_reason=StopReason.COMPLETED,
+                    messages=[ModelMessage(content="call:think{thought:working}")],
+                )
+            ),
+            Ok(
+                ModelResponse(
+                    stop_reason=StopReason.COMPLETED,
+                    messages=[ModelMessage(content="FINAL ANSWER: 4")],
+                )
+            ),
+        ]
+        agent: ReActAgent = ReActAgent(
+            "Answer the question.",
+            model_client,
+            [tool],
+            max_iterations=1,
+            empty_response_retries=2,
+        )
+
+        result: AgentResult = await agent.run("What is 2 + 2?")
+
+        self.assertEqual(model_client.generate.await_count, 2)
+        self.assertEqual(result.result, Ok("FINAL ANSWER: 4"))
+        retry_request: ModelRequest = model_client.generate.await_args_list[1].args[0]
+        self.assertIn("raw tool call", retry_request.instructions)
+        self.assertIsInstance(retry_request.messages[-1], UserMessage)
+        self.assertIn("raw tool call", retry_request.messages[-1].content)
+        self.assertEqual(
+            [event.message for event in result.context.events],
+            [UserMessage(content="What is 2 + 2?"), ModelMessage("FINAL ANSWER: 4")],
+        )
 
     async def test_run_rejects_tool_call_response_without_tool_calls(self) -> None:
         tool = AddTool()

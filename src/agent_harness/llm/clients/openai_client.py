@@ -278,9 +278,12 @@ def _normalize_response(response: ChatCompletion) -> ModelResponse:
         return ModelResponse(StopReason.REFUSAL)
     if choice.message.content is not None:
         messages.append(ModelMessage(choice.message.content))
+    raw_calls: list[Any] = list(choice.message.tool_calls or [])
+    if reason == StopReason.COMPLETED and raw_calls:
+        reason = StopReason.TOOL_CALL
     if reason == StopReason.TOOL_CALL:
         call: Any
-        for call in choice.message.tool_calls or []:
+        for call in raw_calls:
             if call.type != "function":
                 raise ValueError("Only function tool calls are supported.")
             arguments: Any = json.loads(call.function.arguments)

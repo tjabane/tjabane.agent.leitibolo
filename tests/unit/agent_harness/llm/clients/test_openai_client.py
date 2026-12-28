@@ -242,6 +242,31 @@ class OpenAIModelClientTests(unittest.IsolatedAsyncioTestCase):
             self.sdk.chat.completions.create.await_args.kwargs["tool_choice"], "none"
         )
 
+    async def test_stop_reason_with_tool_calls_is_promoted_to_tool_call(self) -> None:
+        self.sdk.chat.completions.create.return_value = completion(
+            "stop",
+            None,
+            calls=[
+                {
+                    "id": "call-1",
+                    "type": "function",
+                    "function": {"name": "add", "arguments": '{"a": 2, "b": 2}'},
+                }
+            ],
+        )
+        result: Result[ModelResponse, str] = await self.client.generate(
+            ModelRequest("Calculate.")
+        )
+        self.assertEqual(
+            result,
+            Ok(
+                ModelResponse(
+                    StopReason.TOOL_CALL,
+                    [ToolCall("call-1", "add", {"a": 2, "b": 2})],
+                )
+            ),
+        )
+
     async def test_function_call_response_is_normalized(self) -> None:
         self.sdk.chat.completions.create.return_value = completion(
             "tool_calls",

@@ -78,6 +78,9 @@ class WebSearchTests(unittest.TestCase):
             for arguments in (
                 {"query": ""},
                 {"query": " "},
+                {"query": ":"},
+                {"query": "...?!"},
+                {"query": "a" * 401},
                 {"query": None},
                 {"query": "test", "max_results": 0},
                 {"query": "test", "max_results": 21},
@@ -100,6 +103,22 @@ class WebSearchTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, r"HTTP 401") as raised:
                 tool.execute(query="test")
         self.assertNotIn("test-secret", str(raised.exception))
+
+    def test_http_400_returns_actionable_error_without_response_body(self) -> None:
+        error: HTTPError = HTTPError(
+            "https://api.tavily.com/search",
+            400,
+            "Bad Request",
+            {},
+            io.BytesIO(b"secret-provider-body"),
+        )
+        tool: WebSearchTool = WebSearchTool(api_key="test-secret")
+        with patch("agent_harness.tools.web.search.urlopen", side_effect=error):
+            with self.assertRaisesRegex(
+                RuntimeError, r"HTTP 400.*shorter, simpler query"
+            ) as raised:
+                tool.execute(query="test query")
+        self.assertNotIn("secret-provider-body", str(raised.exception))
 
     def test_rejects_malformed_provider_responses(self) -> None:
         tool = WebSearchTool(api_key="test-secret")

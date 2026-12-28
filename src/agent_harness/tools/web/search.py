@@ -12,6 +12,8 @@ from agent_harness.tools.base import Tool, ToolDefinition
 
 from .cache import WebSearchCache
 
+_MAX_QUERY_LENGTH: int = 400
+
 
 class WebSearchTool(Tool):
     """Read TAVILY_API_KEY from the environment, or accept an explicit key."""
@@ -86,10 +88,19 @@ class WebSearchTool(Tool):
         """
         if not isinstance(query, str) or not query.strip():
             raise ValueError("Search query must be nonempty text.")
+        cleaned_query: str = query.strip()
+        if not any(character.isalnum() for character in cleaned_query):
+            raise ValueError(
+                "Search query must contain at least one letter or digit."
+            )
+        if len(cleaned_query) > _MAX_QUERY_LENGTH:
+            raise ValueError(
+                f"Search query must be at most {_MAX_QUERY_LENGTH} characters."
+            )
         if type(max_results) is not int or not 1 <= max_results <= 20:
             raise ValueError("max_results must be an integer between 1 and 20.")
         parameters: dict[str, Any] = {
-            "query": query.strip(),
+            "query": cleaned_query,
             "max_results": max_results,
             "search_depth": "basic",
             "include_answer": False,
@@ -136,6 +147,11 @@ class WebSearchTool(Tool):
         except HTTPError as error:
             # Avoid returning provider response bodies or credentials to the model.
             error.close()
+            if error.code == 400:
+                raise RuntimeError(
+                    "Web search request failed (HTTP 400): query was rejected "
+                    "by the search provider. Try a shorter, simpler query."
+                ) from None
             raise RuntimeError(
                 f"Web search request failed (HTTP {error.code})."
             ) from None

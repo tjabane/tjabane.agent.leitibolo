@@ -3,6 +3,7 @@
 import asyncio
 import inspect
 import json
+import re
 from collections.abc import Awaitable, Sequence
 from contextvars import Token
 from pathlib import Path
@@ -17,6 +18,7 @@ from agent_harness.llm.types import ModelResponse
 from agent_harness.tools.base import Tool
 
 _ATTACHMENT_READER_TOOLS: frozenset[str] = frozenset({"media_reader"})
+_RAW_TOOL_CALL_RE: re.Pattern[str] = re.compile(r"^\s*call:[A-Za-z_][A-Za-z0-9_]*\{")
 
 
 @runtime_checkable
@@ -261,64 +263,115 @@ class ReActAgent(Agent):
             prepared_query: str = await self._prepare_run(query, attachments)
             context: Context = Context()
             context.add_event(message=UserMessage(content=prepared_query))
-            empty_retries_used: int = 0
+            retries_used: int = 0
             iteration: int
             for iteration in range(self.max_iterations):
                 is_final_turn: bool = iteration == self.max_iterations - 1
-                request: ModelRequest = self._build_request(
-                    context,
-                    iteration=iteration,
-                    is_final_turn=is_final_turn,
-                )
-                model_result: Result[
-                    ModelResponse, str
-                ] = await self.model_client.generate(request)
-                if isinstance(model_result, Err):
-                    return AgentResult(result=model_result, context=context)
-
-                response: ModelResponse = model_result.value
-                if response.stop_reason in (
-                    StopReason.COMPLETED,
-                    StopReason.STOP_SEQUENCE,
-                ):
-                    message: ModelMessage | ToolCall
-                    for message in response.messages:
-                        if isinstance(message, ModelMessage):
-                            context.add_event(message)
-                            return AgentResult(
-                                result=Ok(value=message.content), context=context
-                            )
-                    if (
-                        response.stop_reason == StopReason.COMPLETED
-                        and empty_retries_used < self.empty_response_retries
-                        and not is_final_turn
-                    ):
-                        empty_retries_used += 1
-                        continue
-                elif response.stop_reason == StopReason.TOOL_CALL:
-                    tool_calls: list[ToolCall] = [
-                        message
-                        for message in response.messages
-                        if isinstance(message, ToolCall)
-                    ]
-                    if tool_calls:
-                        context.add_events(messages=tool_calls)
-                        tool_results: list[ToolResult] = await self._execute_tool_calls(
-                            tool_calls, context
-                        )
-                        context.add_events(messages=tool_results)
-                        continue
-                elif response.stop_reason == StopReason.OUTPUT_LIMIT:
-                    context.add_events(
-                        message
-                        for message in response.messages
-                        if isinstance(message, ModelMessage)
+                retry_hint: str | None = None
+                while True:
+                    request: ModelRequest = self._build_request(
+                        context,
+                        iteration=iteration,
+                        is_final_turn=is_final_turn,
                     )
+                    if retry_hint is not None:
+                        request.instructions = f"{request.instructions}\n\n{retry_hint}"
+                        request.messages = [
+                            *request.messages,
+                            UserMessage(content=retry_hint),
+                        ]
+                    model_result: Result[
+                        ModelResponse, str
+                    ] = await self.model_client.generate(request)
+                    if isinstance(model_result, Err):
+                        if (
+                            "JSONDecodeError" in model_result.error
+                            and retries_used < self.empty_response_retries
+                        ):
+                            retries_used += 1
+                            retry_hint = (
+                                "Your previous tool call contained malformed JSON "
+                                "arguments. Ensure every tool call uses valid JSON "
+                                "or provide your final answer."
+                            )
+                            continue
+                        return AgentResult(result=model_result, context=context)
 
-                return AgentResult(
-                    result=Err(error=response.stop_reason.error_message),
-                    context=context,
-                )
+                    response: ModelResponse = model_result.value
+                    if response.stop_reason in (
+                        StopReason.COMPLETED,
+                        StopReason.STOP_SEQUENCE,
+                    ):
+                        model_message: ModelMessage | None = next(
+                            (
+                                msg
+                                for msg in response.messages
+                                if isinstance(msg, ModelMessage)
+                            ),
+                            None,
+                        )
+                        if model_message is not None:
+                            if (
+                                is_final_turn
+                                and _RAW_TOOL_CALL_RE.match(model_message.content)
+                                and retries_used < self.empty_response_retries
+                            ):
+                                retries_used += 1
+                                retry_hint = (
+                                    "Your previous response emitted a raw tool call "
+                                    "instead of a final answer. Tools are disabled "
+                                    "on this turn. Output only your final answer now."
+                                )
+                                continue
+                            if (
+                                response.stop_reason == StopReason.COMPLETED
+                                and not model_message.content.strip()
+                                and retries_used < self.empty_response_retries
+                            ):
+                                retries_used += 1
+                                retry_hint = (
+                                    "Your previous response was empty. Provide a "
+                                    "complete response or your final answer now."
+                                )
+                                continue
+                            context.add_event(model_message)
+                            return AgentResult(
+                                result=Ok(value=model_message.content), context=context
+                            )
+                        if (
+                            response.stop_reason == StopReason.COMPLETED
+                            and retries_used < self.empty_response_retries
+                        ):
+                            retries_used += 1
+                            retry_hint = (
+                                "Your previous response was empty. Provide a "
+                                "complete response or your final answer now."
+                            )
+                            continue
+                    elif response.stop_reason == StopReason.TOOL_CALL:
+                        tool_calls: list[ToolCall] = [
+                            message
+                            for message in response.messages
+                            if isinstance(message, ToolCall)
+                        ]
+                        if tool_calls:
+                            context.add_events(messages=tool_calls)
+                            tool_results: list[
+                                ToolResult
+                            ] = await self._execute_tool_calls(tool_calls, context)
+                            context.add_events(messages=tool_results)
+                            break
+                    elif response.stop_reason == StopReason.OUTPUT_LIMIT:
+                        context.add_events(
+                            message
+                            for message in response.messages
+                            if isinstance(message, ModelMessage)
+                        )
+
+                    return AgentResult(
+                        result=Err(error=response.stop_reason.error_message),
+                        context=context,
+                    )
             return AgentResult(
                 result=Err(error="Max iterations reached without a final result."),
                 context=context,
