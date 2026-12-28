@@ -20,13 +20,15 @@ from agent_harness.tools import (
     SandboxSession,
     ThinkTool,
     TodoTool,
+    WebSearchCache,
     WebSearchTool,
 )
 from agent_harness.tools.base import Tool
 from evals.config import ModelSettings
 
-from .observations import WEB_TOOLS, Audit, EvaluationCache, ObservedTool
 from .prompts import GAIA_PROMPT
+
+CACHE_TTL_SECONDS: int = 30 * 24 * 60 * 60
 
 
 def _create_model_client(
@@ -68,16 +70,14 @@ async def create_agent(
     *,
     instructions: str = GAIA_PROMPT,
     tool_names: Iterable[str] = ("web_search", "run_python"),
-    stateful_python: bool = False,
-    bridge: bool = False,
+    stateful_python: bool = True,
     delegate: bool = False,
     worker_max_iterations: int = 8,
-    python_internet: bool = False,
-    sandbox_backend: Literal["e2b", "local"] = "e2b",
+    python_internet: bool = True,
+    sandbox_backend: Literal["e2b", "local"] = "local",
     max_iterations: int = 10,
     max_tokens: int = 2048,
     web_search_cache_path: str | Path | None = ".runs/cache/web_search.sqlite3",
-    audit: Audit | None = None,
     usage: TokenUsage | None = None,
     media_provider: MediaProvider | None = None,
 ) -> AsyncGenerator[Agent, None]:
@@ -88,15 +88,13 @@ async def create_agent(
         instructions: Base instructions for the agent.
         tool_names: Names of tools to enable.
         stateful_python: Share sandbox files and Python state during the run.
-        bridge: Expose web tools only inside Python.
-        delegate: Enable OrchestratorAgent with ephemeral SubAgent workers.
+        delegate: Enable ``OrchestratorAgent`` with ephemeral ``SubAgent`` workers.
         worker_max_iterations: Maximum model turns per delegated worker call.
         python_internet: Allow outbound connections from sandboxes.
-        sandbox_backend: Sandbox backend (``"e2b"`` or ``"local"``).
+        sandbox_backend: Sandbox backend (``"local"`` or ``"e2b"``).
         max_iterations: Maximum model turns per task.
         max_tokens: Output token limit per model request.
-        web_search_cache_path: Persistent cache location, or None to disable it.
-        audit: Optional run-wide observation policy and counters.
+        web_search_cache_path: Persistent SQLite cache path, or ``None`` to disable.
         usage: Optional run-wide completion counters.
         media_provider: Optional multimodal backend for ``media_reader``
             (defaults to ``GeminiMediaProvider`` when ``media_reader`` is enabled).
@@ -105,7 +103,7 @@ async def create_agent(
         An agent with the selected tools and model client.
 
     Raises:
-        ValueError: If execution limits or tool names are invalid.
+        ValueError: If execution limits, backend, or tool names are invalid.
     """
     if type(max_iterations) is not int or max_iterations <= 0:
         raise ValueError("max_iterations must be a positive integer.")
@@ -113,6 +111,8 @@ async def create_agent(
         raise ValueError("worker_max_iterations must be a positive integer.")
     if type(max_tokens) is not int or max_tokens <= 0:
         raise ValueError("max_tokens must be a positive integer.")
+    if sandbox_backend not in ("e2b", "local"):
+        raise ValueError(f"Unknown sandbox backend: {sandbox_backend!r}.")
 
     tool_types: dict[str, type[Tool]] = {
         "run_python": PythonTool,
@@ -127,76 +127,52 @@ async def create_agent(
     for name in names:
         if name not in tool_types:
             raise ValueError(f"Unknown tool: {name!r}.")
-    if bridge and delegate:
-        raise ValueError("Cannot enable both bridge and delegate modes together.")
-    if sandbox_backend not in ("e2b", "local"):
-        raise ValueError(f"Unknown sandbox backend: {sandbox_backend!r}.")
-    tools: list[Tool] = []
+    if delegate and not stateful_python:
+        raise ValueError("Delegate mode requires stateful_python=True.")
+
     session: SandboxSession = (
         LocalSandboxSession(stateful=stateful_python, internet=python_internet)
         if sandbox_backend == "local"
         else E2BSandboxSession(stateful=stateful_python, internet=python_internet)
     )
-    if bridge and (names != ["run_python"] or not stateful_python):
-        raise ValueError("The bridge requires persistent run_python alone.")
-    if delegate and not stateful_python:
-        raise ValueError("Delegate mode requires stateful_python=True.")
-    nested: dict[str, Tool] = {}
+    search_cache: WebSearchCache | None = (
+        WebSearchCache(web_search_cache_path, ttl_seconds=CACHE_TTL_SECONDS)
+        if web_search_cache_path is not None
+        else None
+    )
+
+    tools: list[Tool] = []
     needs_delegate: bool = delegate
-    for name in ["web_search"] if (bridge or delegate) else []:
-        cache: EvaluationCache | None = (
-            EvaluationCache(web_search_cache_path, name, audit)
-            if web_search_cache_path is not None
-            else None
-        )
-        web_tool: Tool = tool_types[name](cache=cache)
-        if audit:
-            web_tool = ObservedTool(web_tool, audit)
-        nested[name] = web_tool
-
-    if not bridge:
-        for name in names:
-            if name == "run_python":
-                tools.append(PythonTool(session=session))
-            elif name == "media_reader":
-                resolved_provider: MediaProvider = (
-                    media_provider
-                    if media_provider is not None
-                    else GeminiMediaProvider()
+    for name in names:
+        if name == "run_python":
+            tools.append(PythonTool(session=session))
+        elif name == "web_search":
+            tools.append(WebSearchTool(cache=search_cache))
+        elif name == "media_reader":
+            resolved_provider: MediaProvider = (
+                media_provider
+                if media_provider is not None
+                else GeminiMediaProvider()
+            )
+            tools.append(
+                MediaTool(
+                    resolved_provider,
+                    session=session if stateful_python else None,
                 )
-                tools.append(
-                    MediaTool(
-                        resolved_provider,
-                        session=session if stateful_python else None,
-                    )
-                )
-            elif name == "delegate_code":
-                needs_delegate = True
-            elif name in WEB_TOOLS:
-                web_cache: EvaluationCache | None = (
-                    EvaluationCache(web_search_cache_path, name, audit)
-                    if web_search_cache_path is not None
-                    else None
-                )
-                tool: Tool = tool_types[name](cache=web_cache)
-                if audit:
-                    tool = ObservedTool(tool, audit)
-                tools.append(tool)
-            else:
-                tools.append(tool_types[name]())
-
-    if bridge:
-        tools.append(BridgePythonTool(session, nested))
+            )
+        elif name == "delegate_code":
+            needs_delegate = True
+        else:
+            tools.append(tool_types[name]())
 
     client: HuggingFaceModelClient | OpenAIModelClient
     async with _create_model_client(settings, max_tokens, usage) as client:
         try:
             if needs_delegate:
-                worker_tools: list[Tool] = [
-                    BridgePythonTool(session, nested)
-                    if nested
-                    else PythonTool(session=session)
-                ]
+                nested: dict[str, Tool] = {
+                    "web_search": WebSearchTool(cache=search_cache)
+                }
+                worker_tools: list[Tool] = [BridgePythonTool(session, nested)]
                 extra_tools: list[Tool] = [
                     tool
                     for tool in tools

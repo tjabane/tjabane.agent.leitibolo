@@ -6,9 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
-from evals.bridge import BridgePythonTool
-
-from agent_harness.tools import LocalSandboxSession, PythonTool
+from agent_harness.tools import BridgePythonTool, LocalSandboxSession, PythonTool
 from agent_harness.tools.base import Tool, ToolDefinition
 
 

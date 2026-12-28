@@ -1,4 +1,4 @@
-"""Persist evaluation results and the conversation traces available to the runner."""
+"""Persist evaluation results and conversation traces."""
 
 import json
 from collections.abc import Iterable, Mapping
@@ -9,9 +9,7 @@ from typing import Any
 from uuid import uuid4
 
 from .evaluator import EvalResult
-from .redundancy import annotate
 from .scoring import scoring_metadata
-from .view import render_viewer
 
 
 def summarize_results(rows: Iterable[Mapping[str, Any]]) -> dict[str, int]:
@@ -21,7 +19,7 @@ def summarize_results(rows: Iterable[Mapping[str, Any]]) -> dict[str, int]:
         rows: Serialized result records, including historical records.
 
     Returns:
-        Exclusive outcome counts; errors retains its runtime-error meaning.
+        Exclusive outcome counts; ``errors`` retains its runtime-error meaning.
     """
     summary: dict[str, int] = {
         "total": 0,
@@ -53,16 +51,21 @@ def save_results(
     *,
     metadata: Mapping[str, Any] | None = None,
 ) -> Path:
-    """Save results.json and traces.json in a new run directory and return it.
+    """Save ``results.json`` and ``traces.json`` in a new run directory.
 
-    Metadata must be JSON serializable; callers should pass only nonsecret run
-    settings. Traces contain recorded context events, not model-internal reasoning.
-    Missing agent contexts are represented by null rather than an empty trace.
+    Args:
+        results: Evaluation results to persist in order.
+        output_dir: Parent directory under which the run folder is created.
+        metadata: Optional JSON-serializable nonsecret run metadata.
+
+    Returns:
+        Path to the newly created run directory.
     """
-    created_at = datetime.now(UTC)
-    run_id = f"{created_at:%Y%m%dT%H%M%S%fZ}-{uuid4().hex}"
-    rows = []
-    traces = []
+    created_at: datetime = datetime.now(UTC)
+    run_id: str = f"{created_at:%Y%m%dT%H%M%S%fZ}-{uuid4().hex}"
+    rows: list[dict[str, Any]] = []
+    traces: list[dict[str, Any]] = []
+    result: EvalResult
     for result in results:
         run = result.agent_result
         rows.append(
@@ -91,7 +94,7 @@ def save_results(
             }
         )
     summary: dict[str, int] = summarize_results(rows)
-    report = {
+    report: dict[str, Any] = {
         "schema_version": 1,
         "run_id": run_id,
         "created_at": created_at.isoformat(),
@@ -99,23 +102,14 @@ def save_results(
         "summary": summary,
         "results": rows,
     }
-    annotate(report, {"traces": traces})
-    # Serialize before creating files, so invalid metadata leaves no partial run.
-    report_json = json.dumps(report, ensure_ascii=False, indent=2)
-    traces_json = json.dumps(
+    report_json: str = json.dumps(report, ensure_ascii=False, indent=2)
+    traces_json: str = json.dumps(
         {"schema_version": 1, "run_id": run_id, "traces": traces},
         ensure_ascii=False,
         indent=2,
     )
-    viewer_html: str | None = (
-        render_viewer(report, json.loads(traces_json))
-        if report["metadata"].get("stage") != "agent_execution"
-        else None
-    )
-    destination = Path(output_dir) / run_id
+    destination: Path = Path(output_dir) / run_id
     destination.mkdir(parents=True, exist_ok=False)
     (destination / "results.json").write_text(report_json + "\n", encoding="utf-8")
     (destination / "traces.json").write_text(traces_json + "\n", encoding="utf-8")
-    if viewer_html is not None:
-        (destination / "trace.html").write_text(viewer_html, encoding="utf-8")
     return destination

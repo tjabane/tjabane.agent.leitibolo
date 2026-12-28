@@ -2,7 +2,6 @@
 
 import argparse
 import asyncio
-import os
 from contextlib import AbstractAsyncContextManager
 from dataclasses import replace
 from pathlib import Path
@@ -25,95 +24,75 @@ from evals.config import ModelSettings
 
 from .agent_factory import create_agent
 from .evaluator import EvalResult, evaluate
-from .gaia import (
-    GaiaTask,
-    load_audio_tasks,
-    load_image_tasks,
-    load_non_visual_tasks,
-    load_spreadsheet_tasks,
-    load_tasks,
-    load_video_tasks,
-    load_web_visual_tasks,
-)
-from .observations import CACHE_DAYS, Audit
-from .prompts import (
-    B04_PREFIX,
-    B09_PREFIX,
-    CODE_TODO_PREFIX,
-    GAIA_PROMPT,
-    TODO_PREFIX,
-)
+from .gaia import GaiaTask, load_tasks
+from .prompts import CODE_TODO_PREFIX, GAIA_PROMPT
 from .report import save_results, summarize_results
 
 
 def positive_int(value: str) -> int:
-    number = int(value)
+    """Parse a positive integer CLI argument.
+
+    Args:
+        value: Raw string from ``argparse``.
+
+    Returns:
+        Parsed positive integer.
+
+    Raises:
+        argparse.ArgumentTypeError: If ``value`` is not a positive integer.
+    """
+    number: int = int(value)
     if number <= 0:
         raise argparse.ArgumentTypeError("must be a positive integer")
     return number
 
 
 async def run(args: argparse.Namespace) -> int:
-    b03: bool = getattr(args, "b03", False)
-    b04: bool = getattr(args, "b04", False)
-    b09: bool = getattr(args, "b09", False)
+    """Execute the configured GAIA evaluation and save JSON reports.
+
+    Args:
+        args: Parsed command-line arguments.
+
+    Returns:
+        Exit code (0 when every task passes, 1 otherwise).
+
+    Raises:
+        ValueError: If no GAIA tasks are loaded.
+    """
     delegate: bool = getattr(args, "delegate", False)
     worker_max_iterations: int = getattr(args, "worker_max_iterations", 8)
     sandbox_backend: str = getattr(args, "sandbox", "local")
-    audio: bool = getattr(args, "audio", False)
-    video: bool = getattr(args, "video", False)
     media_provider_name: str = getattr(args, "media_provider", "gemini") or "gemini"
     media_model: str | None = getattr(args, "media_model", None)
     with_media: bool = getattr(args, "with_media", False) or bool(media_model)
-    with_todo: bool = (
-        getattr(args, "with_todo", False) or delegate or "todo" in (args.tools or [])
-    )
-    use_sandbox: bool = b03 or b04 or b09 or delegate
-    stateful_python: bool = use_sandbox or (
-        (audio or video) and "run_python" in (args.tools or [])
-    )
-    code_first: bool = b04 or audio or video
-    instructions: str = f"{B04_PREFIX}\n\n{GAIA_PROMPT}" if code_first else GAIA_PROMPT
+    with_todo: bool = getattr(args, "with_todo", False)
+
+    tools: list[str]
     if delegate:
-        instructions = GAIA_PROMPT
-        args.tools = ["todo", "think", "delegate_code"]
-        if with_media or audio or video:
-            args.tools.append("media_reader")
-    elif b09:
-        instructions = f"{B09_PREFIX}\n\n{GAIA_PROMPT}"
-        args.tools = ["run_python"]
-    elif use_sandbox:
-        args.tools = ["web_search", "run_python"]
+        tools = ["todo", "think", "delegate_code"]
         if with_media:
-            args.tools.append("media_reader")
+            tools.append("media_reader")
+        instructions: str = GAIA_PROMPT
+    else:
+        tools = list(args.tools)
+        if with_media and "media_reader" not in tools:
+            tools.append("media_reader")
         if with_todo:
-            args.tools.append("todo")
-    else:
-        if with_media and "media_reader" not in args.tools:
-            args.tools = [*args.tools, "media_reader"]
-        if with_todo and "todo" not in args.tools:
-            args.tools = [*args.tools, "todo"]
-    if with_todo and not delegate:
-        if code_first:
-            instructions = f"{CODE_TODO_PREFIX}\n\n{GAIA_PROMPT}"
-        else:
-            instructions = f"{TODO_PREFIX}\n\n{instructions}"
-    settings: ModelSettings
-    if audio or video:
-        settings = ModelSettings(
-            model=args.model or "gpt-5.4-mini",
-            provider="openai",
-            token=os.environ.get("OPENAI_API_KEY") or None,
-            reasoning_effort=getattr(args, "reasoning_effort", None),
+            for name in ("todo", "think"):
+                if name not in tools:
+                    tools.append(name)
+        instructions = (
+            f"{CODE_TODO_PREFIX}\n\n{GAIA_PROMPT}" if with_todo else GAIA_PROMPT
         )
-    else:
-        settings = ModelSettings.from_env(
-            default_model=args.model or "google/gemma-4-31B-it",
-            reasoning_effort=getattr(args, "reasoning_effort", None),
-        )
+
+    settings: ModelSettings = ModelSettings.from_env(
+        default_model=args.model or "google/gemma-4-31B-it",
+        reasoning_effort=getattr(args, "reasoning_effort", None),
+    )
     model: str = args.model or settings.model
+
     media_provider: MediaProvider | None = None
-    if "media_reader" in args.tools:
+    if "media_reader" in tools:
         if media_provider_name == "openai":
             media_provider = (
                 OpenAIMediaProvider(vision_model=media_model)
@@ -126,67 +105,21 @@ async def run(args: argparse.Namespace) -> int:
                 if media_model
                 else GeminiMediaProvider()
             )
-    non_visual: bool = getattr(args, "non_visual", False)
-    spreadsheets: bool = getattr(args, "spreadsheets", False)
-    web_visual: bool = getattr(args, "web_visual", False)
-    images: bool = getattr(args, "images", False)
-    tasks: list[GaiaTask]
-    if spreadsheets:
-        print(
-            "Loading Level 1 visual spreadsheet validation tasks (Q10, Q28)...",
-            flush=True,
-        )
-        tasks = load_spreadsheet_tasks(args.top_n)
-    elif web_visual:
-        print(
-            "Loading Level 1 web-visual validation tasks (Q14, Q44)...",
-            flush=True,
-        )
-        tasks = load_web_visual_tasks(args.top_n)
-    elif images:
-        print(
-            "Loading Level 1 static image validation tasks (Q17, Q22)...",
-            flush=True,
-        )
-        tasks = load_image_tasks(args.top_n)
-    elif audio:
-        print(
-            "Loading GAIA audio validation tasks (L1 Q31, Q45 and L2 Q27)...",
-            flush=True,
-        )
-        tasks = load_audio_tasks(args.top_n)
-    elif video:
-        print(
-            "Loading Level 1 video validation tasks (Q5, Q27, Q34)...",
-            flush=True,
-        )
-        tasks = load_video_tasks(args.top_n)
-    elif non_visual:
-        print("Loading non-visual GAIA Level 1 validation tasks...", flush=True)
-        tasks = load_non_visual_tasks(args.top_n)
-    else:
-        print(
-            f"Loading GAIA level {args.level}: first {args.top_n} validation tasks...",
-            flush=True,
-        )
-        tasks = load_tasks(
-            level=args.level,
-            top_n=args.top_n,
-            include_attachments=not args.exclude_attachments,
-        )
+
+    label: str = f"first {args.top_n}" if args.top_n is not None else "all"
+    print(f"Loading GAIA level {args.level}: {label} validation tasks...", flush=True)
+    tasks: list[GaiaTask] = load_tasks(
+        level=args.level,
+        top_n=args.top_n,
+        include_attachments=not args.exclude_attachments,
+    )
     if not tasks:
         raise ValueError("No GAIA tasks were loaded.")
 
     checkpoint_root: Path = Path(args.output_dir) / f"checkpoints-{uuid4().hex}"
     checkpoint_root.mkdir(parents=True, exist_ok=False)
-    audit_path: Path = checkpoint_root / "web-audit.jsonl"
-    audit_path.touch()
-    audit: Audit = Audit(getattr(args, "web_mode", "controlled"), audit_path)
     usage: TokenUsage = TokenUsage()
     metadata: dict[str, Any] = {
-        "web_mode": audit.mode,
-        "cache_days": CACHE_DAYS,
-        "audit_path": str(audit_path),
         "model": model,
         "provider": settings.provider,
         "reasoning_effort": settings.reasoning_effort,
@@ -195,23 +128,14 @@ async def run(args: argparse.Namespace) -> int:
         "level": args.level,
         "top_n": args.top_n,
         "exclude_attachments": args.exclude_attachments,
-        "non_visual": non_visual,
-        "spreadsheets": spreadsheets,
-        "web_visual": web_visual,
-        "images": images,
-        "audio": audio,
-        "video": video,
+        "delegate": delegate,
+        "worker_max_iterations": worker_max_iterations if delegate else None,
+        "sandbox": sandbox_backend,
         "with_media": with_media,
         "with_todo": with_todo,
         "media_provider": media_provider_name if media_provider is not None else None,
         "media_model": media_model,
-        "tools": args.tools,
-        "b03": b03,
-        "b04": b04,
-        "b09": b09,
-        "delegate": delegate,
-        "worker_max_iterations": worker_max_iterations if delegate else None,
-        "sandbox": sandbox_backend,
+        "tools": tools,
         "max_iterations": args.max_iterations,
         "max_tokens": args.max_tokens,
         "instructions": compose_react_instructions(
@@ -235,17 +159,15 @@ async def run(args: argparse.Namespace) -> int:
         """
         return create_agent(
             replace(settings, model=model),
-            tool_names=args.tools,
+            tool_names=tools,
             instructions=instructions,
-            stateful_python=stateful_python,
-            python_internet=stateful_python,
+            stateful_python=True,
+            python_internet=True,
             sandbox_backend=sandbox_backend,  # type: ignore[arg-type]
-            bridge=b09,
             delegate=delegate,
             worker_max_iterations=worker_max_iterations,
             max_iterations=args.max_iterations,
             max_tokens=args.max_tokens,
-            audit=audit,
             usage=usage,
             media_provider=media_provider,
         )
@@ -283,15 +205,13 @@ async def run(args: argparse.Namespace) -> int:
         grading_concurrency=args.grading_concurrency,
         on_task_complete=checkpoint,
     )
-    metadata["web_audit"] = audit.summary()
     metadata["token_usage"] = usage.summary()
     destination: Path = save_results(results, args.output_dir, metadata=metadata)
-    print(f"Web audit: {audit_path} {metadata['web_audit']['counts']}")
     print(f"Saved results and traces to {destination}", flush=True)
-    print(f"Trace viewer: {destination / 'trace.html'}", flush=True)
 
+    result: EvalResult
     for result in results:
-        status = (
+        status: str = (
             "ERROR"
             if result.error is not None
             else "GRADING ERROR"
@@ -311,6 +231,7 @@ async def run(args: argparse.Namespace) -> int:
             print(f"Error: {result.error}")
         if result.grading_error is not None:
             print(f"Grading error: {result.grading_error}")
+        metric: dict[str, Any]
         for metric in result.metrics:
             if metric["name"] != "Answer Match":
                 print(f"{metric['name']}: {metric['score']} — {metric['reason']}")
@@ -337,103 +258,28 @@ async def run(args: argparse.Namespace) -> int:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Run GAIA validation evaluations.")
-    experiment: argparse._MutuallyExclusiveGroup = parser.add_mutually_exclusive_group()
-    experiment.add_argument(
-        "--delegate",
-        action="store_true",
-        help=(
-            "CodeDelegator + PTC preset: Persistent Delegator (todo + "
-            "delegate_code) dispatching ephemeral PTC workers on a shared "
-            "persistent Python sandbox."
-        ),
-    )
-    experiment.add_argument(
-        "--b09",
-        action="store_true",
-        help="Expose host web functions inside persistent Python.",
-    )
-    experiment.add_argument(
-        "--b04",
-        action="store_true",
-        help="Use B03 tools with code-first guidance before the GAIA prompt.",
-    )
-    experiment.add_argument(
-        "--b03",
-        action="store_true",
-        help="Use Tavily and a fresh internet-enabled Python sandbox per task.",
+    """Parse CLI arguments and run the GAIA evaluation."""
+    parser: argparse.ArgumentParser = argparse.ArgumentParser(
+        description="Run GAIA validation evaluations."
     )
     parser.add_argument("--level", type=int, choices=(1, 2, 3), default=1)
     parser.add_argument(
         "--top-n",
         type=positive_int,
-        help=(
-            "Limit after filtering (all matching for --non-visual/--spreadsheets, "
-            "otherwise 5)."
-        ),
+        default=None,
+        help="Limit number of tasks after filtering (default: all tasks in level).",
     )
-    selection: argparse._MutuallyExclusiveGroup = parser.add_mutually_exclusive_group()
-    selection.add_argument(
-        "--non-visual",
-        action="store_true",
-        help="Select the 44 Level 1 tasks (non-visual plus Q10/Q28; default).",
-    )
-    selection.add_argument(
-        "--spreadsheets",
-        action="store_true",
-        help="Select the 2 Level 1 visual spreadsheet tasks (Q10, Q28).",
-    )
-    selection.add_argument(
-        "--web-visual",
-        action="store_true",
-        help="Select the 2 Level 1 web-visual layout tasks (Q14, Q44).",
-    )
-    selection.add_argument(
-        "--images",
-        action="store_true",
-        help="Select the 2 Level 1 static image tasks (Q17, Q22).",
-    )
-    selection.add_argument(
-        "--audio",
-        action="store_true",
-        help=(
-            "Select the 3 GAIA audio tasks (L1 Q31, Q45 and L2 Q27) with "
-            "run_python, todo, and audio_transcriber on OpenAI gpt-5.4-mini."
-        ),
-    )
-    selection.add_argument(
-        "--video",
-        action="store_true",
-        help=(
-            "Select the 3 Level 1 video tasks (Q5, Q27, Q34) with web_search, "
-            "run_python, todo, and video_reader on OpenAI gpt-5.4-mini."
-        ),
-    )
-    selection.add_argument(
-        "--all-modalities",
-        action="store_true",
-        help="Include visual and multimedia tasks in the selection.",
-    )
-    selection.add_argument(
+    parser.add_argument(
         "--exclude-attachments",
         action="store_true",
-        help="Exclude tasks with files before selecting the first N questions.",
+        help="Exclude tasks with attached files before selecting tasks.",
     )
     parser.add_argument("--model", help="Override MODEL_NAME.")
     parser.add_argument(
-        "--web-mode",
-        choices=("unrestricted", "controlled"),
-        default="controlled",
-        help="Remove flagged web sources by default. Both modes audit matches.",
+        "--delegate",
+        action="store_true",
+        help="Run OrchestratorAgent (todo + think + delegate_code) with SubAgents.",
     )
-    parser.add_argument(
-        "--judge-model",
-        help="Add DeepEval G-Eval semantic grading using this judge model.",
-    )
-    parser.add_argument(
-        "--output-dir", default=".runs/evals", help="Parent directory for saved runs."
-    )
-    parser.add_argument("--max-iterations", type=positive_int, default=10)
     parser.add_argument(
         "--worker-max-iterations",
         type=positive_int,
@@ -446,7 +292,8 @@ def main() -> None:
         default="local",
         help="Python sandbox backend: local subprocess (default) or remote E2B.",
     )
-    parser.add_argument("--max-tokens", type=positive_int, default=2048)
+    parser.add_argument("--max-iterations", type=positive_int, default=15)
+    parser.add_argument("--max-tokens", type=positive_int, default=8192)
     parser.add_argument(
         "--reasoning-effort",
         type=ReasoningEffort,
@@ -466,9 +313,16 @@ def main() -> None:
         help="DeepEval concurrency with an optional semantic judge (default: 1).",
     )
     parser.add_argument(
+        "--judge-model",
+        help="Add DeepEval G-Eval semantic grading using this judge model.",
+    )
+    parser.add_argument(
+        "--output-dir", default=".runs/evals", help="Parent directory for saved runs."
+    )
+    parser.add_argument(
         "--with-media",
         action="store_true",
-        help="Enable the unified media_reader tool alongside the selected preset.",
+        help="Enable unified media_reader alongside the selected tools.",
     )
     parser.add_argument(
         "--media-provider",
@@ -483,7 +337,7 @@ def main() -> None:
     parser.add_argument(
         "--with-todo",
         action="store_true",
-        help="Enable the todo checklist tool and enforce task breakdown in the prompt.",
+        help="Enable todo + think tools and code-first planning instructions.",
     )
     parser.add_argument(
         "--tools",
@@ -499,51 +353,12 @@ def main() -> None:
         default=None,
     )
     args: argparse.Namespace = parser.parse_args()
-    if (args.b03 or args.b04 or args.b09 or args.delegate) and args.tools is not None:
-        parser.error("The selected experiment already defines its tools.")
-    if args.b09 and (args.with_media or args.media_model or args.with_todo):
-        parser.error(
-            "--b09 exposes only run_python and cannot combine extra host tools."
-        )
-    if args.non_visual and args.level != 1:
-        parser.error("--non-visual requires --level 1")
-    if args.spreadsheets and args.level != 1:
-        parser.error("--spreadsheets requires --level 1")
-    if args.web_visual and args.level != 1:
-        parser.error("--web-visual requires --level 1")
-    if args.images and args.level != 1:
-        parser.error("--images requires --level 1")
-    if args.video and args.level != 1:
-        parser.error("--video requires --level 1")
-    args.non_visual = (
-        not args.spreadsheets
-        and not args.web_visual
-        and not args.images
-        and not args.audio
-        and not args.video
-        and args.level == 1
-        and not args.all_modalities
-        and not args.exclude_attachments
-    )
-    if (
-        args.top_n is None
-        and not args.non_visual
-        and not args.spreadsheets
-        and not args.web_visual
-        and not args.images
-        and not args.audio
-        and not args.video
-    ):
-        args.top_n = 5
+    if args.delegate and args.tools is not None:
+        parser.error("--delegate already defines its tools.")
     if args.tools is None:
-        if args.audio:
-            args.tools = ["run_python", "todo", "media_reader"]
-        elif args.video:
-            args.tools = ["web_search", "run_python", "todo", "media_reader"]
-        else:
-            args.tools = ["web_search", "run_python"]
-            if args.images:
-                args.tools.append("media_reader")
+        args.tools = ["web_search", "run_python"]
+
+    code: int
     try:
         code = asyncio.run(run(args))
     except (OSError, ValueError) as error:
