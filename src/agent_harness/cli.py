@@ -9,8 +9,15 @@ from pathlib import Path
 from uuid import uuid4
 
 from agent_harness.agent import Agent, AgentResult, OrchestratorAgent, ReActAgent
+from agent_harness.hooks import AgentHook
 from agent_harness.library.result import Err, Ok
 from agent_harness.llm import HuggingFaceModelClient, ModelClient, OpenAIModelClient
+from agent_harness.memory import (
+    InMemoryMemoryStore,
+    MemoryEntry,
+    MemoryStore,
+    SemanticMemoryHook,
+)
 from agent_harness.sessions import InMemorySessionStore, SessionStore
 from agent_harness.tools.base import Tool
 from agent_harness.tools.sandbox import (
@@ -31,6 +38,7 @@ DEFAULT_CHAT_INSTRUCTIONS: str = (
 _HELP_TEXT: str = (
     "Commands:\n"
     "  /new          Start a new session\n"
+    "  /memories     List saved cross-session memories\n"
     "  /help         Show this help text\n"
     "  /exit, /quit  Exit the chat"
 )
@@ -98,14 +106,16 @@ def build_agent(
     mode: str = "react",
     max_iterations: int = 10,
     session_store: SessionStore | None = None,
+    hooks: Sequence[AgentHook] = (),
 ) -> Agent:
-    """Construct the agent with local Python, optional web search, and session store.
+    """Construct the agent with local Python, optional web search, and hooks.
 
     Args:
         model_client: Model client backing the agent.
         mode: Agent architecture (``"react"`` or ``"orchestrator"``).
         max_iterations: Maximum model turns per user message.
         session_store: Optional async store for persisting conversation history.
+        hooks: Optional lifecycle hooks executed around run, model, and tools.
 
     Returns:
         Configured ``Agent``.
@@ -125,6 +135,7 @@ def build_agent(
             max_iterations=max_iterations,
             empty_response_retries=2,
             session_store=session_store,
+            hooks=hooks,
         )
     if mode == "orchestrator":
         sandbox: LocalSandboxSession = LocalSandboxSession(
@@ -141,6 +152,7 @@ def build_agent(
             subagent_tools=subagent_tools,
             max_iterations=max_iterations,
             session_store=session_store,
+            hooks=hooks,
         )
     raise ValueError(f"Unsupported mode: {mode!r}")
 
@@ -149,6 +161,7 @@ async def run_chat_loop(
     agent: Agent,
     *,
     session_id: str | None = None,
+    memory_store: MemoryStore | None = None,
     input_fn: Callable[[str], str] = input,
     output_fn: Callable[[str], None] = print,
 ) -> str:
@@ -157,6 +170,7 @@ async def run_chat_loop(
     Args:
         agent: Configured agent (with ``session_store``) to talk to.
         session_id: Optional initial session ID; generates a UUID when omitted.
+        memory_store: Optional semantic memory store inspected by ``/memories``.
         input_fn: Synchronous prompt reader (injectable for tests).
         output_fn: Output sink for terminal lines (injectable for tests).
 
@@ -185,6 +199,20 @@ async def run_chat_loop(
             return active_session_id
         if text == "/help":
             output_fn(_HELP_TEXT)
+            continue
+        if text == "/memories":
+            if memory_store is None:
+                output_fn("No memory store configured.")
+                continue
+            entries: list[MemoryEntry] = await memory_store.list_memories()
+            if not entries:
+                output_fn("No saved memories yet.")
+            else:
+                lines: list[str] = ["Saved memories:"]
+                entry: MemoryEntry
+                for entry in entries:
+                    lines.append(f"  - {entry.content}")
+                output_fn("\n".join(lines))
             continue
         if text == "/new":
             active_session_id = str(uuid4())
@@ -260,15 +288,21 @@ async def _async_main(argv: Sequence[str] | None = None) -> int:
         print(f"Error: {exc}", file=sys.stderr)
         return 2
 
-    store: SessionStore = InMemorySessionStore()
+    session_store: SessionStore = InMemorySessionStore()
+    memory_store: MemoryStore = InMemoryMemoryStore()
     async with client:
+        memory_hook: SemanticMemoryHook = SemanticMemoryHook(
+            memory_store=memory_store,
+            model_client=client,
+        )
         agent: Agent = build_agent(
             client,
             mode=args.mode,
             max_iterations=args.max_iterations,
-            session_store=store,
+            session_store=session_store,
+            hooks=[memory_hook],
         )
-        await run_chat_loop(agent)
+        await run_chat_loop(agent, memory_store=memory_store)
     return 0
 
 

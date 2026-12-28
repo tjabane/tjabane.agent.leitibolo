@@ -13,6 +13,7 @@ from typing import Any, Literal, Protocol, runtime_checkable
 from agent_harness.agent.base import Agent, AgentResult
 from agent_harness.core.context import ACTIVE_CALL, Context, Event
 from agent_harness.core.messages import ModelMessage, ToolCall, ToolResult, UserMessage
+from agent_harness.hooks import AgentHook, HookContext, HookRunner
 from agent_harness.library.result import Err, Ok, Result
 from agent_harness.llm import ModelClient, ModelRequest, StopReason
 from agent_harness.llm.types import ModelResponse
@@ -70,6 +71,7 @@ class ReActAgent(Agent):
         *,
         empty_response_retries: int = 0,
         session_store: SessionStore | None = None,
+        hooks: Sequence[AgentHook] = (),
     ) -> None:
         """Configure the ReAct loop, tools, turn budget, and retry limits.
 
@@ -82,6 +84,8 @@ class ReActAgent(Agent):
                 contains no model message.
             session_store: Optional async store used to load and save
                 conversation history when ``session_id`` is passed to ``run()``.
+            hooks: Optional lifecycle hooks executed around run, model, and
+                tool boundaries in onion order.
 
         Raises:
             ValueError: If ``max_iterations`` is not positive or
@@ -96,6 +100,8 @@ class ReActAgent(Agent):
         self.max_iterations: int = max_iterations
         self.empty_response_retries: int = empty_response_retries
         self.session_store: SessionStore | None = session_store
+        self.hooks: tuple[AgentHook, ...] = tuple(hooks)
+        self._hook_runner: HookRunner = HookRunner(self.hooks)
         self._instructions: str = self._compose_instructions(
             instructions=instructions,
             max_iterations=max_iterations,
@@ -293,6 +299,8 @@ class ReActAgent(Agent):
 
         session: Session | None = None
         context: Context | None = None
+        hook_context: HookContext | None = None
+        agent_result: AgentResult | None = None
         initial_event_count: int = 0
         try:
             prepared_query: str = await self._prepare_run(query, attachments)
@@ -303,9 +311,16 @@ class ReActAgent(Agent):
                 context = Context()
             initial_event_count = len(context.events)
             context.add_event(message=UserMessage(content=prepared_query))
+            hook_context = HookContext(
+                context=context,
+                query=prepared_query,
+                session_id=session_id,
+            )
+            await self._hook_runner.run_before_run(hook_context)
             retries_used: int = 0
             iteration: int
             for iteration in range(self.max_iterations):
+                hook_context.iteration = iteration
                 is_final_turn: bool = iteration == self.max_iterations - 1
                 retry_hint: str | None = None
                 while True:
@@ -320,9 +335,15 @@ class ReActAgent(Agent):
                             *request.messages,
                             UserMessage(content=retry_hint),
                         ]
+                    request = await self._hook_runner.run_before_model(
+                        hook_context, request
+                    )
                     model_result: Result[
                         ModelResponse, str
                     ] = await self.model_client.generate(request)
+                    model_result = await self._hook_runner.run_after_model(
+                        hook_context, model_result
+                    )
                     if isinstance(model_result, Err):
                         if (
                             "JSONDecodeError" in model_result.error
@@ -335,7 +356,10 @@ class ReActAgent(Agent):
                                 "or provide your final answer."
                             )
                             continue
-                        return AgentResult(result=model_result, context=context)
+                        agent_result = AgentResult(
+                            result=model_result, context=context
+                        )
+                        return agent_result
 
                     response: ModelResponse = model_result.value
                     if response.stop_reason in (
@@ -375,9 +399,10 @@ class ReActAgent(Agent):
                                 )
                                 continue
                             context.add_event(model_message)
-                            return AgentResult(
+                            agent_result = AgentResult(
                                 result=Ok(value=model_message.content), context=context
                             )
+                            return agent_result
                         if (
                             response.stop_reason == StopReason.COMPLETED
                             and retries_used < self.empty_response_retries
@@ -398,7 +423,9 @@ class ReActAgent(Agent):
                             context.add_events(messages=tool_calls)
                             tool_results: list[
                                 ToolResult
-                            ] = await self._execute_tool_calls(tool_calls, context)
+                            ] = await self._execute_tool_calls(
+                                tool_calls, context, hook_context
+                            )
                             context.add_events(messages=tool_results)
                             break
                     elif response.stop_reason == StopReason.OUTPUT_LIMIT:
@@ -408,15 +435,19 @@ class ReActAgent(Agent):
                             if isinstance(message, ModelMessage)
                         )
 
-                    return AgentResult(
+                    agent_result = AgentResult(
                         result=Err(error=response.stop_reason.error_message),
                         context=context,
                     )
-            return AgentResult(
+                    return agent_result
+            agent_result = AgentResult(
                 result=Err(error="Max iterations reached without a final result."),
                 context=context,
             )
+            return agent_result
         finally:
+            if hook_context is not None and agent_result is not None:
+                await self._hook_runner.run_after_run(hook_context, agent_result)
             if (
                 session is not None
                 and self.session_store is not None
@@ -430,13 +461,17 @@ class ReActAgent(Agent):
             await self._cleanup_run()
 
     async def _execute_tool_calls(
-        self, tool_calls: list[ToolCall], context: Context | None = None
+        self,
+        tool_calls: list[ToolCall],
+        context: Context | None = None,
+        hook_context: HookContext | None = None,
     ) -> list[ToolResult]:
         """Execute a turn's tool calls sequentially with fault isolation.
 
         Args:
             tool_calls: Tool calls requested by the model in one turn.
             context: Active run context for propagating ``ACTIVE_CALL``.
+            hook_context: Optional per-run hook context for tool hooks.
 
         Returns:
             Matching ``ToolResult`` entries in call order.
@@ -447,38 +482,61 @@ class ReActAgent(Agent):
         tool_results: list[ToolResult] = []
         tool_call: ToolCall
         for tool_call in tool_calls:
-            token: Token[tuple[Context, str] | None] = ACTIVE_CALL.set(
-                (context, tool_call.call_id) if context else None
-            )
-            try:
-                tool: Tool | None = tools_by_name.get(tool_call.name)
-                if tool is None:
-                    raise ValueError(f"Unknown tool: {tool_call.name}")
-                output: str | Awaitable[str]
-                if inspect.iscoroutinefunction(tool.execute):
-                    output = tool.execute(**tool_call.arguments)
-                else:
-                    execution: asyncio.Task[Any] = asyncio.create_task(
-                        asyncio.to_thread(tool.execute, **tool_call.arguments)
+            active_call: ToolCall = tool_call
+            short_circuit_result: ToolResult | None = None
+            if hook_context is not None:
+                decision: ToolCall | ToolResult = (
+                    await self._hook_runner.run_before_tool_call(
+                        hook_context, tool_call
                     )
-                    try:
-                        output = await asyncio.shield(execution)
-                    except asyncio.CancelledError:
-                        # Threads cannot be cancelled. Finish this bounded tool call
-                        # before the worker closes, then preserve cancellation.
-                        await asyncio.gather(execution, return_exceptions=True)
-                        raise
-                content: str = await output if inspect.isawaitable(output) else output
-                tool_result: ToolResult = ToolResult(
-                    call_id=tool_call.call_id, outcome=Ok(value=content)
                 )
-                tool_results.append(tool_result)
-            except Exception as error:
-                tool_result = ToolResult(
-                    call_id=tool_call.call_id,
-                    outcome=Err(error=f"{type(error).__name__}: {error}"),
+                if isinstance(decision, ToolResult):
+                    short_circuit_result = decision
+                else:
+                    active_call = decision
+
+            if short_circuit_result is not None:
+                tool_result: ToolResult = short_circuit_result
+            else:
+                token: Token[tuple[Context, str] | None] = ACTIVE_CALL.set(
+                    (context, active_call.call_id) if context else None
                 )
-                tool_results.append(tool_result)
-            finally:
-                ACTIVE_CALL.reset(token)
+                try:
+                    tool: Tool | None = tools_by_name.get(active_call.name)
+                    if tool is None:
+                        raise ValueError(f"Unknown tool: {active_call.name}")
+                    output: str | Awaitable[str]
+                    if inspect.iscoroutinefunction(tool.execute):
+                        output = tool.execute(**active_call.arguments)
+                    else:
+                        execution: asyncio.Task[Any] = asyncio.create_task(
+                            asyncio.to_thread(tool.execute, **active_call.arguments)
+                        )
+                        try:
+                            output = await asyncio.shield(execution)
+                        except asyncio.CancelledError:
+                            # Threads cannot be cancelled. Finish this bounded
+                            # tool call before the worker closes, then preserve
+                            # cancellation.
+                            await asyncio.gather(execution, return_exceptions=True)
+                            raise
+                    content: str = (
+                        await output if inspect.isawaitable(output) else output
+                    )
+                    tool_result = ToolResult(
+                        call_id=active_call.call_id, outcome=Ok(value=content)
+                    )
+                except Exception as error:
+                    tool_result = ToolResult(
+                        call_id=active_call.call_id,
+                        outcome=Err(error=f"{type(error).__name__}: {error}"),
+                    )
+                finally:
+                    ACTIVE_CALL.reset(token)
+
+            if hook_context is not None:
+                tool_result = await self._hook_runner.run_after_tool_call(
+                    hook_context, active_call, tool_result
+                )
+            tool_results.append(tool_result)
         return tool_results
