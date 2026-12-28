@@ -25,7 +25,7 @@ class WebSearchTests(unittest.TestCase):
         response = io.BytesIO(json.dumps({"results": [source]}).encode())
         tool = WebSearchTool(api_key="test-secret", timeout=10)
         with patch(
-            "agent_harness.tools.web_search.urlopen", return_value=response
+            "agent_harness.tools.web.search.urlopen", return_value=response
         ) as send:
             result = json.loads(
                 tool.execute(query=" Moon minimum perigee ", max_results=3)
@@ -59,7 +59,7 @@ class WebSearchTests(unittest.TestCase):
         with patch.dict(os.environ, {"TAVILY_API_KEY": "environment-secret"}):
             tool = WebSearchTool()
         with patch(
-            "agent_harness.tools.web_search.urlopen",
+            "agent_harness.tools.web.search.urlopen",
             return_value=io.BytesIO(b'{"results": []}'),
         ) as send:
             result = tool.execute(query="test")
@@ -72,12 +72,15 @@ class WebSearchTests(unittest.TestCase):
     def test_missing_key_and_invalid_arguments_do_not_call_api(self) -> None:
         with patch.dict(os.environ, {}, clear=True):
             tool = WebSearchTool()
-        with patch("agent_harness.tools.web_search.urlopen") as send:
+        with patch("agent_harness.tools.web.search.urlopen") as send:
             with self.assertRaisesRegex(ValueError, "Set TAVILY_API_KEY"):
                 tool.execute(query="test")
             for arguments in (
                 {"query": ""},
                 {"query": " "},
+                {"query": ":"},
+                {"query": "...?!"},
+                {"query": "a" * 401},
                 {"query": None},
                 {"query": "test", "max_results": 0},
                 {"query": "test", "max_results": 21},
@@ -96,10 +99,26 @@ class WebSearchTests(unittest.TestCase):
             io.BytesIO(b"provider-details-test-secret"),
         )
         tool = WebSearchTool(api_key="test-secret")
-        with patch("agent_harness.tools.web_search.urlopen", side_effect=error):
+        with patch("agent_harness.tools.web.search.urlopen", side_effect=error):
             with self.assertRaisesRegex(RuntimeError, r"HTTP 401") as raised:
                 tool.execute(query="test")
         self.assertNotIn("test-secret", str(raised.exception))
+
+    def test_http_400_returns_actionable_error_without_response_body(self) -> None:
+        error: HTTPError = HTTPError(
+            "https://api.tavily.com/search",
+            400,
+            "Bad Request",
+            {},
+            io.BytesIO(b"secret-provider-body"),
+        )
+        tool: WebSearchTool = WebSearchTool(api_key="test-secret")
+        with patch("agent_harness.tools.web.search.urlopen", side_effect=error):
+            with self.assertRaisesRegex(
+                RuntimeError, r"HTTP 400.*shorter, simpler query"
+            ) as raised:
+                tool.execute(query="test query")
+        self.assertNotIn("secret-provider-body", str(raised.exception))
 
     def test_rejects_malformed_provider_responses(self) -> None:
         tool = WebSearchTool(api_key="test-secret")
@@ -111,7 +130,7 @@ class WebSearchTests(unittest.TestCase):
             with (
                 self.subTest(payload=payload),
                 patch(
-                    "agent_harness.tools.web_search.urlopen",
+                    "agent_harness.tools.web.search.urlopen",
                     return_value=io.BytesIO(json.dumps(payload).encode()),
                 ),
                 self.assertRaises(ValueError),
@@ -142,7 +161,7 @@ class WebSearchAgentTests(unittest.IsolatedAsyncioTestCase):
         ]
         agent = Agent("Search for the answer.", model, [tool])
         with patch(
-            "agent_harness.tools.web_search.urlopen",
+            "agent_harness.tools.web.search.urlopen",
             side_effect=URLError("Network down"),
         ):
             result = await agent.run("Find the Moon's minimum perigee.")

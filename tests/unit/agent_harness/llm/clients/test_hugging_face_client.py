@@ -275,6 +275,25 @@ class HuggingFaceModelClientTests(unittest.IsolatedAsyncioTestCase):
             ),
         )
 
+    async def test_generate_decodes_tool_calls_returned_with_stop_reason(self) -> None:
+        self.sdk.chat_completion.return_value = completion(
+            "stop",
+            None,
+            [tool_call("first", '{"a": 2, "b": 2}')],
+        )
+
+        result = await self.client.generate(self.request)
+
+        self.assertEqual(
+            result,
+            Ok(
+                ModelResponse(
+                    stop_reason=StopReason.TOOL_CALL,
+                    messages=[ToolCall("first", "add", {"a": 2, "b": 2})],
+                )
+            ),
+        )
+
     async def test_generate_normalizes_stop_reasons(self) -> None:
         cases = {
             "stop": StopReason.COMPLETED,
@@ -308,6 +327,7 @@ class HuggingFaceModelClientTests(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_final_answer_request_explicitly_disables_tools(self) -> None:
+        self.request.tools = [ToolDefinition("add", "Add numbers.", {"type": "object"})]
         self.request.tool_choice = "none"
 
         result = await self.client.generate(self.request)

@@ -16,38 +16,11 @@ from agent_harness.agent import ReActAgent as Agent
 from agent_harness.core.messages import ModelMessage
 from agent_harness.library.result import Ok
 from agent_harness.llm import ModelResponse, ReasoningEffort, StopReason
-from agent_harness.tools import ExaSearchTool, WebSearchTool
+from agent_harness.tools import WebSearchTool
 
 
 class AgentFactoryTests(unittest.IsolatedAsyncioTestCase):
     """Check supported providers, cache reuse, completion, and resource lifetime."""
-
-    async def test_exa_tool_uses_shared_cache(self) -> None:
-        client: AsyncMock = AsyncMock()
-        client.__aenter__.return_value = client
-        directory: str
-        agent: Agent
-        send: Mock
-        _attempt: int
-        with (
-            TemporaryDirectory() as directory,
-            patch.dict(os.environ, {"EXA_API_KEY": "test-key"}),
-            patch("evals.agent_factory.HuggingFaceModelClient", return_value=client),
-            patch(
-                "agent_harness.tools.exa_search.urlopen",
-                return_value=io.BytesIO(b'{"results": []}'),
-            ) as send,
-        ):
-            for _attempt in range(2):
-                async with create_agent(
-                    ModelSettings("test/model"),
-                    tool_names=["exa_search"],
-                    web_search_cache_path=Path(directory) / "search.sqlite3",
-                ) as agent:
-                    self.assertIsInstance(agent.tools[0], ExaSearchTool)
-                    self.assertEqual(agent.tools[0].definition.name, "exa_search")
-                    agent.tools[0].execute(query="Moon")
-            send.assert_called_once()
 
     async def test_openai_agent_returns_answer_with_one_model_request(self) -> None:
         client: AsyncMock = AsyncMock()
@@ -103,7 +76,7 @@ class AgentFactoryTests(unittest.IsolatedAsyncioTestCase):
             patch.dict(os.environ, {"TAVILY_API_KEY": "test-key"}),
             patch("evals.agent_factory.HuggingFaceModelClient", return_value=client),
             patch(
-                "agent_harness.tools.web_search.urlopen",
+                "agent_harness.tools.web.search.urlopen",
                 return_value=io.BytesIO(b'{"results": []}'),
             ) as send,
         ):
@@ -144,7 +117,7 @@ class AgentFactoryTests(unittest.IsolatedAsyncioTestCase):
                 async with create_agent(
                     settings,
                     instructions="Custom instructions.",
-                    tool_names=["math", "math"],
+                    tool_names=["todo", "todo"],
                     max_iterations=4,
                     max_tokens=512,
                 ) as agent:
@@ -154,7 +127,7 @@ class AgentFactoryTests(unittest.IsolatedAsyncioTestCase):
                     )
                     self.assertEqual(agent.max_iterations, 4)
                     self.assertEqual(
-                        [tool.definition.name for tool in agent.tools], ["math"]
+                        [tool.definition.name for tool in agent.tools], ["todo"]
                     )
                     raise RuntimeError("evaluation failed")
         constructor.assert_called_once_with(

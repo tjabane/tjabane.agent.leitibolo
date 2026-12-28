@@ -80,26 +80,19 @@ class LocalSandboxSessionTests(unittest.TestCase):
             session.close()
 
     def test_bridge_python_tool_streams_host_web_calls_locally(self) -> None:
-        """Invoke host web_search and web_browse from inside LocalSandboxSession."""
+        """Invoke host web_search from inside LocalSandboxSession."""
         search: _FakeWebTool = _FakeWebTool(
             "web_search", {"results": [{"title": "Hit", "url": "https://example.com"}]}
         )
-        browse: _FakeWebTool = _FakeWebTool(
-            "web_browse", {"title": "Page", "text": "body text"}
-        )
         session: LocalSandboxSession = LocalSandboxSession(stateful=True)
-        bridge: BridgePythonTool = BridgePythonTool(
-            session, {"web_search": search, "web_browse": browse}
-        )
+        bridge: BridgePythonTool = BridgePythonTool(session, {"web_search": search})
         try:
             output: str = bridge.execute(
                 "res = web_search('gaia', max_results=2)\n"
-                "page = web_browse(res['results'][0]['url'])\n"
-                "print(page['text'])"
+                "print(res['results'][0]['url'])"
             )
-            self.assertEqual(output.strip(), "body text")
+            self.assertEqual(output.strip(), "https://example.com")
             self.assertEqual(search.calls, [{"query": "gaia", "max_results": 2}])
-            self.assertEqual(browse.calls, [{"url": "https://example.com"}])
         finally:
             session.close()
 

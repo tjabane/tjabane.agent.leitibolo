@@ -3,16 +3,15 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
+from agent_harness.agent.base import AgentResult
+from agent_harness.agent.subagent import DEFAULT_SUBAGENT_INSTRUCTIONS, SubAgent
 from agent_harness.core.context import ACTIVE_CALL, Context, Event
 from agent_harness.library.result import Err
+from agent_harness.llm import ModelClient
 from agent_harness.tools.base import Tool, ToolDefinition
-from agent_harness.tools.sandbox import BaseSandboxSession
-
-if TYPE_CHECKING:
-    from agent_harness.agent.base import AgentResult
-    from agent_harness.llm.clients.model_client import ModelClient
+from agent_harness.tools.sandbox import SandboxSession
 
 
 class DelegateTool(Tool):
@@ -21,7 +20,7 @@ class DelegateTool(Tool):
     Follows CodeDelegator's Ephemeral-Persistent State Separation (EPSS): the
     worker agent gets a fresh context per call (shielding the parent Delegator
     from debugging noise and raw tool outputs), while optionally sharing a
-    persistent ``BaseSandboxSession``. Worker events are copied to the parent
+    persistent ``SandboxSession``. Worker events are copied to the parent
     context with ``parent_call_id`` so traces remain inspectable without
     entering the parent's model requests.
     """
@@ -33,7 +32,7 @@ class DelegateTool(Tool):
         *,
         instructions: str | None = None,
         max_iterations: int = 8,
-        session: BaseSandboxSession | None = None,
+        session: SandboxSession | None = None,
         name: str = "delegate_code",
         description: str | None = None,
     ) -> None:
@@ -68,7 +67,7 @@ class DelegateTool(Tool):
         self._tools: list[Tool] = list(tools)
         self._instructions: str | None = instructions
         self._max_iterations: int = max_iterations
-        self.session: BaseSandboxSession | None = session
+        self.session: SandboxSession | None = session
         self._name: str = name.strip()
         self._description: str = description or (
             "Delegate a self-contained coding, web research, file-parsing, or "
@@ -165,11 +164,6 @@ class DelegateTool(Tool):
             if not isinstance(context_arg, str) or not context_arg.strip():
                 raise ValueError("Context must be nonempty text when provided.")
             query = f"{query}\n\nContext:\n{context_arg.strip()}"
-
-        from agent_harness.agent.subagent import (
-            DEFAULT_SUBAGENT_INSTRUCTIONS,
-            SubAgent,
-        )
 
         parent_active: tuple[Context, str] | None = ACTIVE_CALL.get()
         subagent: SubAgent = SubAgent(

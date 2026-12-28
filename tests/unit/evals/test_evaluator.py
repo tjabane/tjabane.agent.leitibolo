@@ -14,7 +14,7 @@ from agent_harness.agent import ReActAgent as Agent
 from agent_harness.core.messages import ModelMessage, ToolCall, UserMessage
 from agent_harness.library.result import Err, Ok
 from agent_harness.llm import ModelClient, ModelRequest, ModelResponse, StopReason
-from agent_harness.tools import FileReaderTool
+from agent_harness.tools import GeminiMediaProvider, MediaTool
 
 
 def task(**changes) -> GaiaTask:
@@ -36,9 +36,9 @@ class EvaluatorTests(unittest.IsolatedAsyncioTestCase):
     ) -> None:
         directory: str
         with TemporaryDirectory() as directory:
-            attachment: Path = Path(directory) / "document.docx"
+            attachment: Path = Path(directory) / "clip.mp3"
             attachment.touch()
-            self.agent.tools.append(FileReaderTool())
+            self.agent.tools.append(MediaTool(GeminiMediaProvider()))
             self.client.generate.return_value = Ok(
                 ModelResponse(StopReason.COMPLETED, [ModelMessage("4")])
             )
@@ -50,7 +50,7 @@ class EvaluatorTests(unittest.IsolatedAsyncioTestCase):
             request: ModelRequest = self.client.generate.await_args.args[0]
             message: UserMessage = request.messages[0]
             self.assertIn(attachment.name, message.content)
-            self.assertIn("file_reader", message.content)
+            self.assertIn("Attached file (local path):", message.content)
             self.assertNotIn("private solution", message.content)
             self.assertNotIn("Final answer", message.content)
 

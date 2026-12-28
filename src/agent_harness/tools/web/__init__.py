@@ -1,5 +1,9 @@
-"""Tools for reading websites."""
+"""Web search and response caching tools."""
 
-from .browsing import WebBrowseTool
+from .cache import WebSearchCache
+from .search import WebSearchTool
 
-__all__: list[str] = ["WebBrowseTool"]
+__all__: list[str] = [
+    "WebSearchCache",
+    "WebSearchTool",
+]

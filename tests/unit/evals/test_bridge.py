@@ -15,7 +15,7 @@ from agent_harness.agent import ReActAgent as Agent
 from agent_harness.core.messages import ModelMessage, ToolCall
 from agent_harness.library.result import Ok
 from agent_harness.llm import ModelRequest, ModelResponse, StopReason
-from agent_harness.tools import SandboxSession
+from agent_harness.tools import E2BSandboxSession
 from agent_harness.tools.base import Tool
 
 
@@ -23,11 +23,12 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
     async def test_nested_calls_stay_out_of_model_history(self) -> None:
         sandbox: Mock = Mock()
         search: Mock = Mock(spec=Tool)
-        search.execute.return_value = '{"results":[{"url":"hidden"}]}'
-        browse: Mock = Mock(spec=Tool)
-        browse.execute.side_effect = RuntimeError("secret-token")
+        search.execute.side_effect = [
+            '{"results":[{"url":"hidden"}]}',
+            RuntimeError("secret-token"),
+        ]
         tool: BridgePythonTool = BridgePythonTool(
-            SandboxSession(stateful=True), {"web_search": search, "web_browse": browse}
+            E2BSandboxSession(stateful=True), {"web_search": search}
         )
 
         def run_code(
@@ -41,7 +42,7 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
                     ["../invalid", "web_search", {"query": "bad"}],
                     ["a" * 32, "run_shell", {}],
                     ["b" * 32, "web_search", {"query": "test"}],
-                    ["c" * 32, "web_browse", {"url": "hidden"}],
+                    ["c" * 32, "web_search", {"query": "hidden"}],
                 ]
             )
             execution: Execution = Execution()
@@ -61,12 +62,14 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch.dict(os.environ, {"E2B_API_KEY": "secret-token"}),
             patch(
-                "agent_harness.tools.python_runner.Sandbox.create", return_value=sandbox
+                "agent_harness.tools.sandbox.backends.e2b.Sandbox.create",
+                return_value=sandbox,
             ),
         ):
             result: AgentResult = await Agent("test", client, [tool]).run("test")
-        search.execute.assert_called_once_with(query="test")
-        browse.execute.assert_called_once_with(url="hidden")
+        self.assertEqual(search.execute.call_count, 2)
+        search.execute.assert_any_call(query="test")
+        search.execute.assert_any_call(query="hidden")
         self.assertEqual(sandbox.files.write.call_count, 2)
         self.assertNotIn("secret-token", str(sandbox.files.write.call_args_list))
         self.assertNotIn("secret-token", str(result.context.events))

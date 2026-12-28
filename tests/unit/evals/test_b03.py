@@ -13,18 +13,22 @@ from agent_harness.agent import ReActAgent as Agent
 from agent_harness.core.messages import ModelMessage
 from agent_harness.library.result import Ok
 from agent_harness.llm import ModelClient, ModelRequest, ModelResponse, StopReason
-from agent_harness.tools import PythonTool
+from agent_harness.tools import E2BSandboxSession, PythonTool
 
 
 @patch.dict("os.environ", {"E2B_API_KEY": "test"})
-@patch("agent_harness.tools.python_runner.Sandbox.create")
+@patch("agent_harness.tools.sandbox.backends.e2b.Sandbox.create")
 class AttachmentTests(unittest.IsolatedAsyncioTestCase):
     async def test_verify_and_isolate_each_upload(self, create: MagicMock) -> None:
         client: AsyncMock = AsyncMock(spec=ModelClient)
         client.generate.return_value = Ok(
             ModelResponse(StopReason.COMPLETED, [ModelMessage("FINAL ANSWER: 4")])
         )
-        agent: Agent = Agent("Test", client, [PythonTool(stateful=True, internet=True)])
+        agent: Agent = Agent(
+            "Test",
+            client,
+            [PythonTool(session=E2BSandboxSession(stateful=True, internet=True))],
+        )
         unreachable: MagicMock = MagicMock()
         unreachable.files.write.side_effect = SandboxUnreachableException("offline")
         bad: MagicMock = MagicMock()

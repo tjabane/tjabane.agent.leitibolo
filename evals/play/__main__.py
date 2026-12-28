@@ -32,7 +32,7 @@ async def run_question(query: str, prompt: str, settings: ModelSettings) -> int:
     async with create_agent(
         settings,
         instructions=prompt,
-        tool_names=("run_python", "run_shell"),
+        tool_names=("run_python",),
         stateful_python=True,
         python_internet=True,
     ) as agent:

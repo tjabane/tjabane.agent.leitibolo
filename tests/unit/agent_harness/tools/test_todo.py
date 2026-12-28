@@ -2,7 +2,7 @@
 
 import unittest
 
-from agent_harness.tools.todo import TodoItem, TodoTool
+from agent_harness.tools.planning import TodoItem, TodoTool
 
 
 class TodoToolTests(unittest.TestCase):

@@ -4,14 +4,16 @@ import asyncio
 from collections.abc import Sequence
 from pathlib import Path
 
+from agent_harness.agent.delegate import DelegateTool
 from agent_harness.agent.react import ReActAgent
 from agent_harness.llm import ModelClient
 from agent_harness.tools.base import Tool
-from agent_harness.tools.delegate import DelegateTool
-from agent_harness.tools.local_sandbox import LocalSandboxSession
-from agent_harness.tools.python_runner import PythonTool
-from agent_harness.tools.sandbox import BaseSandboxSession
-from agent_harness.tools.todo import TodoTool
+from agent_harness.tools.planning import ThinkTool, TodoTool
+from agent_harness.tools.sandbox import (
+    LocalSandboxSession,
+    PythonTool,
+    SandboxSession,
+)
 
 DEFAULT_ORCHESTRATOR_INSTRUCTIONS: str = (
     "You are the Persistent Delegator. Plan with `todo` and delegate all web "
@@ -24,15 +26,18 @@ DEFAULT_ORCHESTRATOR_INSTRUCTIONS: str = (
     "verification step, call `delegate_code` with a self-contained `goal` "
     "(stating exact outputs/checks needed) and any relevant `context` (file "
     "paths, URLs, or persisted sandbox variable names). The ephemeral subagent "
-    "runs Python with built-in `web_search` and `web_browse` against a shared "
-    "persistent sandbox and returns only concise verified results.\n"
-    "3. Recover & Verify: If a delegated sub-task reports a failure or "
+    "runs Python with built-in `web_search` against a shared persistent "
+    "sandbox and returns only concise verified results.\n"
+    "3. Recover & Verify: Use `think` to verify intermediate results and "
+    "check every constraint (units, rounding, formatting, edge cases) before "
+    "acting or answering. If a delegated sub-task reports a failure or "
     "incomplete evidence, refine the specification and re-delegate. Use any "
     "multimodal tools directly for images, audio, or video when needed.\n"
-    "4. Final Gate: Do NOT submit FINAL ANSWER until every `todo` item is "
-    "verified and marked 'completed', and the answer strictly satisfies all "
-    "units, rounding, ordering, and punctuation constraints. Put `FINAL ANSWER:` "
-    "on its own final line."
+    "4. Final Gate: Before submitting FINAL ANSWER, you MUST call `think` to "
+    "audit your candidate answer against every unit, rounding, ordering, "
+    "wording, and evidence requirement in the original question. Do NOT submit "
+    "FINAL ANSWER until every `todo` item is verified and marked 'completed'. "
+    "Put `FINAL ANSWER:` on its own final line."
 )
 
 
@@ -43,7 +48,7 @@ class OrchestratorAgent(ReActAgent):
         self,
         model_client: ModelClient,
         *,
-        session: BaseSandboxSession | None = None,
+        session: SandboxSession | None = None,
         subagent_tools: Sequence[Tool] | None = None,
         extra_tools: Sequence[Tool] = (),
         instructions: str = "",
@@ -74,16 +79,17 @@ class OrchestratorAgent(ReActAgent):
             ValueError: If ``session`` is not stateful or if ``extra_tools``
                 duplicates built-in ``todo`` or ``delegate_code`` tools.
         """
-        resolved_session: BaseSandboxSession = (
+        resolved_session: SandboxSession = (
             session
             if session is not None
             else LocalSandboxSession(stateful=True, internet=True)
         )
         if not resolved_session.stateful:
             raise ValueError("OrchestratorAgent requires a stateful sandbox session.")
-        self.session: BaseSandboxSession = resolved_session
+        self.session: SandboxSession = resolved_session
 
         self._todo_tool: TodoTool = TodoTool()
+        self._think_tool: ThinkTool = ThinkTool()
         resolved_subagent_tools: list[Tool] = (
             list(subagent_tools)
             if subagent_tools is not None
@@ -99,10 +105,10 @@ class OrchestratorAgent(ReActAgent):
         extra_list: list[Tool] = list(extra_tools)
         tool: Tool
         for tool in extra_list:
-            if isinstance(tool, (TodoTool, DelegateTool)):
+            if isinstance(tool, (TodoTool, ThinkTool, DelegateTool)):
                 raise ValueError(
-                    "OrchestratorAgent provides todo and delegate_code by default; "
-                    "do not pass them in extra_tools."
+                    "OrchestratorAgent provides todo, think, and delegate_code "
+                    "by default; do not pass them in extra_tools."
                 )
 
         combined_instructions: str = (
@@ -113,7 +119,12 @@ class OrchestratorAgent(ReActAgent):
         super().__init__(
             instructions=combined_instructions,
             model_client=model_client,
-            tools=[self._todo_tool, self._delegate_tool, *extra_list],
+            tools=[
+                self._todo_tool,
+                self._think_tool,
+                self._delegate_tool,
+                *extra_list,
+            ],
             max_iterations=max_iterations,
             empty_response_retries=empty_response_retries,
         )
@@ -136,6 +147,7 @@ class OrchestratorAgent(ReActAgent):
             FileNotFoundError: If an attachment path does not exist.
         """
         self._todo_tool.reset()
+        self._think_tool.reset()
         if not attachments:
             return query
 
