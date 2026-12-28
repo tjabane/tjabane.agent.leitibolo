@@ -19,9 +19,16 @@ class Event:
 
 
 class Context:
-    def __init__(self) -> None:
+    """Ordered event history for a single run, optionally seeded from a session."""
+
+    def __init__(self, *, events: Iterable[Event] = ()) -> None:
+        """Initialize a run context with a fresh run ID and optional prior events.
+
+        Args:
+            events: Optional prior events loaded from a session.
+        """
         self._run_id: str = str(uuid4())
-        self._events: list[Event] = []
+        self._events: list[Event] = list(events)
 
     @property
     def run_id(self) -> str:
