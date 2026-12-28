@@ -6,6 +6,7 @@ from pathlib import Path
 
 from agent_harness.agent.delegate import DelegateTool
 from agent_harness.agent.react import ReActAgent
+from agent_harness.hooks import AgentHook
 from agent_harness.llm import ModelClient
 from agent_harness.sessions import SessionStore
 from agent_harness.tools.base import Tool
@@ -57,6 +58,7 @@ class OrchestratorAgent(ReActAgent):
         subagent_max_iterations: int = 8,
         empty_response_retries: int = 2,
         session_store: SessionStore | None = None,
+        hooks: Sequence[AgentHook] = (),
     ) -> None:
         """Configure the Orchestrator with built-in planning and delegation tools.
 
@@ -78,6 +80,7 @@ class OrchestratorAgent(ReActAgent):
             empty_response_retries: Retries on empty COMPLETED responses.
             session_store: Optional async store for persisting conversation
                 sessions across runs.
+            hooks: Optional lifecycle hooks executed in onion order.
 
         Raises:
             ValueError: If ``session`` is not stateful or if ``extra_tools``
@@ -132,6 +135,7 @@ class OrchestratorAgent(ReActAgent):
             max_iterations=max_iterations,
             empty_response_retries=empty_response_retries,
             session_store=session_store,
+            hooks=hooks,
         )
 
     async def _prepare_run(
